@@ -35,6 +35,8 @@ import {
 } from "./music";
 import type { Entry } from "./library";
 import { Diagram } from "./score";
+import { HandStudy } from "./hand-study";
+import { grip } from "./fingering";
 import { isPDF, readPDF } from "./read-pdf";
 
 export function Dialog({
@@ -622,30 +624,44 @@ export function Tuner() {
   );
 }
 
-export function Chords({ song }: { song: Song }) {
+export function Chords({ song, initial }: { song: Song; initial?: string }) {
   const used = [
     ...new Set(song.bars.flatMap((b) => b.changes.map((c) => c[1]))),
-  ];
-  const [ch, set] = useState(used[0] ?? "Em");
+  ].filter((name) => grip(name));
+  const [ch, set] = useState(
+    initial && grip(initial) ? initial : (used[0] ?? "Em"),
+  );
+  const [previous, remember] = useState("");
   return (
     <>
-      <div className="chord-demo">
-        <Diagram chord={ch} />
-        <div>
+      <div className="hand-library">
+        <HandStudy
+          key={ch}
+          library
+          cue={{
+            chord: previous || ch,
+            next: ch,
+            capo: song.capo,
+            progress: 1,
+            lit: "",
+          }}
+        />
+        <div className="chord-demo">
           <h2>{ch}</h2>
-          <p>
-            {shapes[ch][0]} · 从粗到细
-            <br />
-            图上 × 不弹，○ 空弦
-            <br />
-            谱上 × 按图拨弦
-            <br />1 食指 · 2 中指 · 3 无名指
-            <br />4 小指 · T 拇指
-          </p>
-          <button className="soft" onClick={() => audition(ch, song.capo)}>
-            <Volume2 />
-            试听 · 夹 {song.capo} 品
-          </button>
+          <Diagram chord={ch} />
+          <div>
+            <p>
+              {shapes[ch][0]} · 从粗到细
+              <br />
+              图上 × 不弹，○ 空弦
+              <br />
+              谱上 × 按图拨弦
+            </p>
+            <button className="soft" onClick={() => audition(ch, song.capo)}>
+              <Volume2 />
+              试听 · {song.capo ? `夹 ${song.capo} 品` : "不夹变调夹"}
+            </button>
+          </div>
         </div>
       </div>
       {[used, Object.keys(shapes).filter((c) => !used.includes(c))].map(
@@ -659,6 +675,7 @@ export function Chords({ song }: { song: Song }) {
                     key={c}
                     className={ch === c ? "on" : ""}
                     onClick={() => {
+                      if (c !== ch) remember(ch);
                       set(c);
                       audition(c, song.capo);
                     }}

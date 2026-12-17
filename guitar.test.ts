@@ -19,6 +19,57 @@ import {
 import { paginate } from "./pages";
 import { bounded, official, pasted, allowedMedia } from "./share";
 import { resolveShare } from "./resolve";
+import { digits, grip, held, nextGrip } from "./fingering";
+
+test("hand contacts match every diagram, with barre spans and true anchors", () => {
+  for (const [name, [frets, ids]] of Object.entries(shapes)) {
+    const shape = grip(name)!;
+    assert.ok(shape, name);
+    for (const [i, f] of [...frets].entries()) {
+      const digit = shape.fingers.findIndex((p) => p?.strings.includes(6 - i));
+      if ("0x".includes(f)) assert.equal(digit, -1);
+      else {
+        assert.equal(digits[digit], ids[i]);
+        assert.equal(shape.fingers[digit]?.fret, Number(f));
+        assert.ok(+f > shape.shift && +f <= shape.shift + 5);
+      }
+    }
+  }
+  const anchors = (a: string, b: string) =>
+    grip(a)!.fingers.flatMap((p, i) =>
+      held(p, grip(b)!.fingers[i]) ? [digits[i]] : [],
+    );
+  assert.deepEqual(anchors("C", "Am"), ["1", "2"]);
+  assert.deepEqual(anchors("C", "F"), ["3"]);
+  assert.deepEqual(anchors("F", "Bm"), []);
+  assert.deepEqual(grip("F")!.fingers[0], { fret: 1, strings: [6, 2, 1] });
+  assert.deepEqual(grip("Bm")!.fingers[0], { fret: 2, strings: [5, 1] });
+  assert.deepEqual(grip("D/F#")!.fingers[4], { fret: 2, strings: [6] });
+  assert.equal(grip(""), undefined);
+  assert.equal(grip("unrecognized"), undefined);
+});
+
+test("hand anticipates mid-bar changes and loop starts on shortened measures", () => {
+  const song = {
+    ...lesson,
+    bars: [
+      lesson.bars[0],
+      {
+        ...lesson.bars[1],
+        ticks: 8,
+        changes: [
+          [0, "C"],
+          [4, "Am"],
+        ] as Bar["changes"],
+      },
+      lesson.bars[2],
+    ],
+  };
+  assert.deepEqual(nextGrip(song, 19.5, 0, 2), { name: "Am", left: 0.5 });
+  assert.deepEqual(nextGrip(song, 23, 0, 2), { name: "Em", left: 1 });
+  assert.deepEqual(nextGrip(song, 23, 0, -1), { name: "G", left: 1 });
+  assert.equal(nextGrip(song, 34, 0, -1), undefined);
+});
 
 test("short PDF measures use real beat lengths and partial sweeps respect both endpoints", () => {
   const song = {

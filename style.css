@@ -1242,6 +1242,234 @@ fieldset {
     display: none;
   }
 }
+.hand-tabs,
+.hand-title,
+.hand-replay,
+.hand-caption,
+.hand-key,
+.hand-tips,
+.hand-pair,
+.hand-small span,
+.hand-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hand-tabs {
+  margin: 10px 0 0;
+  background: #f2f5f2;
+  padding: 3px;
+  border-radius: 10px;
+  gap: 3px;
+}
+.hand-tabs button {
+  flex: 1;
+  font-size: 13px;
+  padding: 5px;
+  color: var(--sub);
+}
+.hand-tabs [aria-pressed="true"] {
+  background: white;
+  font-weight: 650;
+  color: var(--deep);
+  box-shadow: 0 1px 3px #1d4a3122;
+}
+.hand-small,
+.hand-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 50% 80%, #d3e4d7, transparent 68%),
+    linear-gradient(140deg, #f8f7eb, #e7f1e9);
+}
+.hand-small {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 0;
+  cursor: zoom-in;
+}
+.hand-small:hover {
+  box-shadow: 0 0 0 2px #80b59d;
+}
+.hand-small span {
+  position: absolute;
+  bottom: 6px;
+  left: 5px;
+  background: #fffef5ec;
+  border-radius: 7px;
+  color: var(--deep);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 4px 6px;
+  gap: 4px;
+}
+.hand-small .lucide {
+  width: 13px;
+  height: 13px;
+}
+.hand-art {
+  display: block;
+  width: 100%;
+}
+.hand-study {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  padding: clamp(14px, 2.6vh, 32px) clamp(18px, 2vw, 38px);
+  gap: clamp(9px, 1.55vh, 20px);
+  overflow: auto;
+}
+.hand-empty {
+  margin: auto;
+  flex-direction: column;
+}
+.hand-title,
+.hand-replay,
+.hand-caption,
+.hand-key {
+  color: var(--sub);
+  font-size: 13px;
+}
+.hand-title h2,
+.inside .hand-title h2 {
+  font-size: 18px;
+  color: var(--ink);
+}
+.hand-title > svg {
+  color: var(--green);
+  width: 22px;
+  height: 22px;
+}
+.hand-mode,
+.hand-tips b,
+.hand-tips strong {
+  font-size: 13px;
+  color: var(--deep);
+  background: var(--pale);
+  padding: 4px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.hand-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 285px;
+}
+.hand-frame {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  justify-content: center;
+  overflow: hidden;
+}
+.hand-frame svg {
+  height: 100%;
+  overflow: visible;
+}
+.hand-caption,
+.hand-key {
+  padding: 10px 22px;
+  justify-content: space-between;
+  color: #455d50;
+}
+.hand-caption {
+  padding-bottom: 3px;
+}
+.hand-pair b {
+  font-size: 25px;
+  line-height: 1.3;
+  color: #62796d;
+}
+.hand-pair .active {
+  color: #105f44;
+}
+.hand-key {
+  background: #f3f7f2;
+}
+.hand-tips {
+  min-height: 29px;
+}
+.hand-tips b {
+  color: #8f500c;
+  background: #fff1ce;
+}
+.hand-replay input {
+  flex: 1;
+  min-width: 55px;
+  cursor: pointer;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+.hand-replay .primary {
+  height: 38px;
+  font-size: 14px;
+}
+dialog:has(.hand-library) {
+  width: min(1040px, 95vw);
+  max-height: 96vh;
+}
+.hand-library {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 222px;
+  gap: 18px;
+}
+.hand-library .chord-demo {
+  text-align: center;
+  flex-direction: column;
+  gap: 6px;
+  background: #fafbf8;
+  padding: 12px;
+  border: 1px solid var(--line);
+}
+.hand-library .chord-demo h2 {
+  color: var(--deep);
+  font-size: 32px;
+}
+.hand-library .chord-demo p {
+  margin: 4px 0 10px;
+}
+.hand-picker {
+  padding: 0;
+  overflow: visible;
+  gap: 9px;
+}
+.hand-picker .hand-stage {
+  flex: none;
+  height: clamp(300px, 45vh, 490px);
+}
+.hand-picker .hand-key {
+  font-size: 12px;
+}
+.hand-picker .hand-tips {
+  font-size: 13px;
+}
+@media (max-height: 865px) {
+  .hand-caption,
+  .hand-key {
+    padding: 5px 15px;
+  }
+  .hand-library .chord-demo p {
+    font-size: 13px;
+  }
+  dialog:has(.hand-library) .inside {
+    padding: 15px 20px;
+  }
+  dialog:has(.hand-library) :is(header, h4) {
+    margin: 5px 0;
+  }
+  dialog:has(.hand-library) .chips button {
+    padding: 6px 10px;
+  }
+  .hand-tabs {
+    margin-top: 5px;
+  }
+  .hand-tabs button {
+    padding: 3px;
+  }
+}
 @page {
   size: A4;
   margin: 12mm;

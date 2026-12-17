@@ -14,6 +14,7 @@ import {
   Headphones,
   LibraryBig,
   Lightbulb,
+  Maximize2,
   Metronome,
   Mic,
   Minus,
@@ -61,6 +62,8 @@ import { Diagram, Score } from "./score";
 import { Landscape } from "./landscape";
 import { Chords, Dialog, Editor, Importer, Tuner } from "./tools";
 import { Catalog } from "./catalog";
+import { HandStudy, LiveHand } from "./hand-study";
+import { grip, nextGrip } from "./fingering";
 import { pasted } from "./share";
 
 const Cover = memo(Landscape);
@@ -236,6 +239,9 @@ function App() {
     [numbers, numbered] = useState(false),
     [columns, zoom] = useState(2);
   const [focus, focusScore] = useState(false);
+  const [motion, setMotion] = useState(true);
+  const [expanded, expand] = useState(false);
+  const [handSession, resetHand] = useState(0);
   const [notice, notify] = useState(""),
     [drag, dragging] = useState(false);
   const [player] = useState(() => new Player(report, notify));
@@ -256,13 +262,40 @@ function App() {
     local = tick % 16;
   const bar = bars[index],
     chord = chordAt(bar, local);
-  const upcoming =
-    bar.changes.find((c) => c[0] > local)?.[1] ??
-    bars[index + 1]?.changes[0]?.[1];
+  const next = nextGrip(
+    song,
+    tick,
+    settings.start,
+    settings.loop ? settings.end : -1,
+  );
+  const upcoming = next?.name;
   const section = sections.filter(([at]) => at <= index).at(-1)!;
   const hit = bar.notes.filter((n) => n.at <= local).at(-1);
   const currentPicks =
     hit && chordAt(bar, hit.at) === chord ? sounded(hit, chord) : [];
+  const shape = grip(chord);
+  const changedNotes = currentPicks.filter(
+    ([s, f]) => shape?.frets[6 - s] !== String(f),
+  );
+  const nextName =
+    upcoming && upcoming !== chord && grip(upcoming) ? upcoming : undefined;
+  const lastChange = bar.changes.filter(([at]) => at <= local).at(-1)?.[0] ?? 0;
+  // Lift before the beat so fingers are already down on the audio attack.
+  const windowTicks = Math.min(
+    (local - lastChange + (next?.left ?? 0)) * 0.48,
+    (bpm * settings.speed * 0.43) / 15,
+  );
+  const cue = {
+    chord,
+    capo,
+    next: nextName,
+    progress:
+      playing && !countdown && nextName && next && windowTicks > 0
+        ? Math.max(0, 1 - next.left / windowTicks)
+        : 0,
+    lit: playing && !countdown ? currentPicks.map(([s]) => s).join("") : "",
+    exception: changedNotes.map(([s, f]) => `${s}弦${f}品`).join("、"),
+  };
   const change = useCallback(
     (update: Partial<Settings>) => configure((s) => ({ ...s, ...update })),
     [],
@@ -354,6 +387,7 @@ function App() {
         configure(next);
       }
       player.seek(t);
+      resetHand((n) => n + 1);
       const target = document
         .querySelector(`[data-bar="${Math.floor(t / 16) + 1}"]`)
         ?.closest(".line");
@@ -363,7 +397,10 @@ function App() {
   );
   function toggle() {
     if (playing) player.stop();
-    else player.play(song, settings, tick);
+    else {
+      resetHand((n) => n + 1);
+      player.play(song, settings, tick);
+    }
   }
   function show(which: Panel, file?: File | string) {
     player.stop();
@@ -413,6 +450,7 @@ function App() {
   });
   function choose(next: Entry, at = 0) {
     player.stop();
+    expand(false);
     pendingTick.current = Math.min(at, next.song.bars.length * 16 - 1);
     setPanel(null);
     setEntry(next);
@@ -579,105 +617,117 @@ function App() {
         <>
           <main className="frame">
             <section className="paper">
-              <header className="hero">
-                <Cover />
-                <div className="hero-content">
-                  <div className="headline">
-                    <h1 title={song.title}>{song.title}</h1>
-                    <button className="tag" onClick={() => show("about")}>
-                      {tag}
-                      <ChevronDown />
-                    </button>
-                    {simple && <span className="tag">简易扫弦</span>}
+              {expanded ? (
+                <HandStudy
+                  key={`${handSession}:${chord}`}
+                  cue={cue}
+                  live={playing}
+                  onClose={() => expand(false)}
+                  onReplay={() => player.stop()}
+                />
+              ) : (
+                <>
+                  <header className="hero">
+                    <Cover />
+                    <div className="hero-content">
+                      <div className="headline">
+                        <h1 title={song.title}>{song.title}</h1>
+                        <button className="tag" onClick={() => show("about")}>
+                          {tag}
+                          <ChevronDown />
+                        </button>
+                        {simple && <span className="tag">简易扫弦</span>}
+                      </div>
+                      <div className="meta">
+                        <span>1 = {song.key.replace("b", "♭")}</span>
+                        <span>4/4 拍</span>
+                        <span>
+                          <Music2 />
+                          {entry.pdf ? "练习 " : ""}
+                          {Math.round(bpm)} BPM
+                        </span>
+                        <span>
+                          <Guitar />
+                          {capo ? `变调夹 ${capo} 品` : "不夹变调夹"}
+                        </span>
+                        <span>{bars.length} 小节</span>
+                      </div>
+                    </div>
+                  </header>
+                  <div className="toolbar">
+                    <div className="sections" ref={scroller}>
+                      {sections.map(([at, name]) => (
+                        <button
+                          key={at}
+                          className={section[0] === at ? "selected" : ""}
+                          onClick={() => seek(at * 16)}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="tools">
+                      <button
+                        className="focusBtn"
+                        onClick={() => focusScore(!focus)}
+                      >
+                        {focus ? "退出专注" : "专注"}
+                      </button>
+                      <button
+                        className="icon"
+                        aria-label="缩小"
+                        title="增加每行小节"
+                        disabled={columns === 3}
+                        onClick={() => zoom(columns + 1)}
+                      >
+                        <Minus />
+                      </button>
+                      <span>{["", "125%", "100%", "90%"][columns]}</span>
+                      <button
+                        className="icon"
+                        aria-label="放大"
+                        title="减少每行小节"
+                        disabled={columns === 1}
+                        onClick={() => zoom(columns - 1)}
+                      >
+                        <Plus />
+                      </button>
+                      <button
+                        className="icon"
+                        aria-label="校订"
+                        title="校订当前小节"
+                        onClick={() => show("edit")}
+                      >
+                        <SquarePen />
+                      </button>
+                      <button
+                        className="icon"
+                        aria-label="导出"
+                        title="导出乐谱"
+                        onClick={() => show("export")}
+                      >
+                        <Download />
+                      </button>
+                    </div>
                   </div>
-                  <div className="meta">
-                    <span>1 = {song.key.replace("b", "♭")}</span>
-                    <span>4/4 拍</span>
-                    <span>
-                      <Music2 />
-                      {entry.pdf ? "练习 " : ""}
-                      {Math.round(bpm)} BPM
-                    </span>
-                    <span>
-                      <Guitar />
-                      {capo ? `变调夹 ${capo} 品` : "不夹变调夹"}
-                    </span>
-                    <span>{bars.length} 小节</span>
-                  </div>
-                </div>
-              </header>
-              <div className="toolbar">
-                <div className="sections" ref={scroller}>
-                  {sections.map(([at, name]) => (
-                    <button
-                      key={at}
-                      className={section[0] === at ? "selected" : ""}
-                      onClick={() => seek(at * 16)}
-                    >
-                      {name}
-                    </button>
-                  ))}
-                </div>
-                <div className="tools">
-                  <button
-                    className="focusBtn"
-                    onClick={() => focusScore(!focus)}
-                  >
-                    {focus ? "退出专注" : "专注"}
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label="缩小"
-                    title="增加每行小节"
-                    disabled={columns === 3}
-                    onClick={() => zoom(columns + 1)}
-                  >
-                    <Minus />
-                  </button>
-                  <span>{["", "125%", "100%", "90%"][columns]}</span>
-                  <button
-                    className="icon"
-                    aria-label="放大"
-                    title="减少每行小节"
-                    disabled={columns === 1}
-                    onClick={() => zoom(columns - 1)}
-                  >
-                    <Plus />
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label="校订"
-                    title="校订当前小节"
-                    onClick={() => show("edit")}
-                  >
-                    <SquarePen />
-                  </button>
-                  <button
-                    className="icon"
-                    aria-label="导出"
-                    title="导出乐谱"
-                    onClick={() => show("export")}
-                  >
-                    <Download />
-                  </button>
-                </div>
-              </div>
-              <Score
-                {...{ song, tick, numbers, columns }}
-                follow={true}
-                a={settings.loop ? settings.start : -1}
-                b={settings.loop ? settings.end : -1}
-                onSeek={seek}
-              />
+                  <Score
+                    {...{ song, tick, numbers, columns }}
+                    follow={true}
+                    a={settings.loop ? settings.start : -1}
+                    b={settings.loop ? settings.end : -1}
+                    onSeek={seek}
+                  />
+                </>
+              )}
             </section>
             <aside>
               <section className="card finger">
                 <header>
                   <h2>
                     <Hand />
-                    {chord ? "和弦指法" : "单音指法"}
+                    {shape ? (expanded ? "谱面和弦" : "和弦指法") : "单音指法"}
                   </h2>
-                  {chord && (
+                  {shape && (
                     <button
                       className="quiet"
                       onClick={() => audition(chord, capo)}
@@ -687,21 +737,63 @@ function App() {
                     </button>
                   )}
                 </header>
-                {chord ? (
+                {shape ? (
                   <>
+                    {!expanded && (
+                      <div className="hand-tabs">
+                        <button
+                          aria-pressed={motion}
+                          onClick={() => setMotion(true)}
+                        >
+                          动态手型
+                        </button>
+                        <button
+                          aria-pressed={!motion}
+                          onClick={() => setMotion(false)}
+                        >
+                          静态图
+                        </button>
+                      </div>
+                    )}
                     <div className="chord-title">{chord}</div>
-                    <Diagram
-                      chord={chord}
-                      playing={
-                        playing && !countdown
-                          ? currentPicks.map((p) => p[0])
-                          : []
-                      }
-                    />
+                    {motion && !expanded ? (
+                      <button
+                        className="hand-small"
+                        onClick={() => expand(true)}
+                        aria-label="放大动态手型"
+                      >
+                        <LiveHand cue={cue} compact />
+                        <span>
+                          <Maximize2 />
+                          放大 · 慢看
+                        </span>
+                      </button>
+                    ) : (
+                      <Diagram
+                        chord={chord}
+                        playing={
+                          playing && !countdown
+                            ? currentPicks.map((p) => p[0])
+                            : []
+                        }
+                      />
+                    )}
                     <div className="legend">
-                      <span>○ 空弦</span>
-                      <span>图上 × 不弹</span>
-                      <span>数字为指法</span>
+                      {motion && !expanded && cue.exception ? (
+                        `临时音 ${cue.exception} · 手型示范基础和弦`
+                      ) : (
+                        <>
+                          <span>○ 空弦</span>
+                          <span>× 不弹</span>
+                          <span>
+                            {shape.fingers[4]
+                              ? "T 拇指"
+                              : motion && !expanded
+                                ? "1–4 指号"
+                                : "数字为指法"}
+                          </span>
+                        </>
+                      )}
                     </div>
                     <button className="next" onClick={() => show("chords")}>
                       {upcoming ? (
@@ -717,9 +809,11 @@ function App() {
                 ) : (
                   <div className="single">
                     <b>
-                      {currentPicks.length
-                        ? `${currentPicks[0][0]} 弦 · ${currentPicks[0][1]} 品`
-                        : "休止"}
+                      {chord
+                        ? "暂无可靠指法"
+                        : currentPicks.length
+                          ? `${currentPicks[0][0]} 弦 · ${currentPicks[0][1]} 品`
+                          : "休止"}
                     </b>
                     {[1, 2, 3, 4, 5, 6].map((s) => (
                       <div
@@ -873,7 +967,7 @@ function App() {
                   <b>练习小贴士</b>
                   <p>
                     {chord
-                      ? shapes[chord][1].includes("T")
+                      ? shapes[chord]?.[1]?.includes("T")
                         ? "T 表示用拇指绕过琴颈按住低音弦。"
                         : simple
                           ? "先练每拍向下一扫，换和弦时右手别停。"
@@ -1021,7 +1115,10 @@ function App() {
             />
           )}
           {panel === "chords" && (
-            <Chords song={inCatalog ? selected.song : song} />
+            <Chords
+              song={inCatalog ? selected.song : song}
+              initial={inCatalog ? undefined : chord}
+            />
           )}
           {panel === "tuner" && <Tuner />}
           {panel === "edit" && (
@@ -1073,6 +1170,9 @@ function App() {
                 下扫，↑ 回扫。
               </p>
               <h4>03　先练两小节</h4>
+              <p>
+                点右侧「动态手型」放大，正对琴颈，上面是粗弦。金色指保持不动，虚线圈标出换指位置。点「慢看换指」会暂停伴奏，可拖动看每一步；空格回到原位继续跟谱。手型示范和弦，临时换品以六线谱为准。
+              </p>
               <p>
                 点谱面定位，选择
                 0.5×，开启预备拍和循环。双横梁每拍四下，单横梁每拍两下。跟不上时先练简易扫弦，连续弹稳三遍再加速。

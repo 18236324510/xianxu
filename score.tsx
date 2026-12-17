@@ -18,6 +18,7 @@ export function Diagram({
   small?: boolean;
   playing?: number[];
 }) {
+  if (!Object.hasOwn(shapes, chord)) return null;
   const [frets, fingers] = shapes[chord];
   const numbers = [...frets].map(Number).filter((n) => n > 0);
   const start = Math.max(...numbers) > 4 ? Math.min(...numbers) : 1;
