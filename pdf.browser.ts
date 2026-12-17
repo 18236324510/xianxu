@@ -25,6 +25,50 @@ async function record(page: Page) {
   );
 }
 
+async function followPages(page: Page, song: Song) {
+  const beforeBreak = song.sections[1][0];
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const number = page.getByLabel("预览页码");
+  const bar = (n: number) => button(`原谱第 ${n} 小节`);
+  async function checkView(n: number, expected: number) {
+    await page.locator(`[aria-label="原谱第 ${n} 小节"].active`).waitFor();
+    const state = await page.evaluate(() => {
+      const viewport = document
+        .querySelector(".viewport")!
+        .getBoundingClientRect();
+      const active = document
+        .querySelector(".source-bar.active")!
+        .getBoundingClientRect();
+      return {
+        page: document.querySelector<HTMLSelectElement>(".page-nav select")!
+          .value,
+        spaceAbove: Math.round(active.top - viewport.top),
+        spaceBelow: Math.round(viewport.bottom - active.bottom),
+        readout: document.querySelector(".pdf-practice b")!.textContent,
+      };
+    });
+    console.log("原谱跟随", state);
+    assert.equal(state.page, String(expected));
+    assert.ok(state.readout?.startsWith(`${n} / `));
+    assert.ok(Math.min(state.spaceAbove, state.spaceBelow) > 60);
+  }
+  await bar(beforeBreak).click();
+  await button("播放识别谱").click();
+  await checkView(beforeBreak, 1);
+  await checkView(beforeBreak + 1, 2);
+  await button("暂停").click();
+  await button("上一页").click();
+  assert.equal(await number.inputValue(), "1");
+  await button("下一页").click();
+  assert.equal(await number.inputValue(), "2");
+  await bar(song.bars.length).click();
+  await button("播放识别谱").click();
+  await button("播放识别谱").waitFor();
+  await checkView(1, 1);
+  assert.equal(await number.inputValue(), "1");
+}
+
 async function check() {
   const [app, ...files] = process.argv.slice(2);
   const web = app.startsWith("http");
@@ -155,6 +199,8 @@ async function check() {
       await page.reload();
       await ready();
       assert.deepEqual(await record(page), song);
+      if (pages === 2 && song.sections.length === 2)
+        await followPages(page, song);
       await page.getByLabel("预览尺寸").selectOption("125");
       for (let k = 1; k <= pages; k++) {
         await page.getByLabel("预览页码").selectOption(String(k));

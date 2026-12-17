@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -313,17 +313,38 @@ function Preview({
   const [busy, setBusy] = useState(0);
   const area = useRef<HTMLDivElement>(null);
   const book = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (original && playable && position.playing) {
-      book.current
-        ?.querySelector(".source-bar.active")
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [barIndex, original, playable, position.playing]);
+  const wasPlaying = useRef(false);
+  const followTop = useRef<number | null>(null);
+  const atStart = position.tick === 0;
+  useLayoutEffect(() => {
+    // The player resets its tick only on completion, not on pause.
+    const finished = wasPlaying.current && !position.playing && atStart;
+    wasPlaying.current = position.playing;
+    if (!original || !playable || (!position.playing && !finished)) return;
+    const viewport = area.current;
+    const active = book.current?.querySelector(".source-bar.active");
+    if (!viewport || !active || !pdf) return;
+    const target = pdf.boxes[barIndex].page + 1;
+    if (finished) viewport.scrollTo(0, 0);
+    const rect = active.getBoundingClientRect();
+    const y = rect.top - viewport.getBoundingClientRect().top;
+    const margin = viewport.clientHeight * 0.2;
+    const center =
+      y < margin || y + rect.height > viewport.clientHeight - margin;
+    active.scrollIntoView({
+      block: center ? "center" : "nearest",
+      inline: "nearest",
+    });
+    // A viewport can show parts of two sheets. Its midpoint must not
+    // override the playing measure's page after a follow scroll.
+    followTop.current = viewport.scrollTop;
+    setPage(target);
+  }, [barIndex, original, playable, position.playing, atStart, pdf, zoom]);
 
   function go(n: number) {
     const target = book.current?.children[n - 1] as SVGSVGElement | undefined;
     if (!area.current || !target) return;
+    followTop.current = null;
     const diff =
       target.getBoundingClientRect().top -
       area.current.getBoundingClientRect().top;
@@ -332,6 +353,8 @@ function Preview({
   }
   function trackPage() {
     const viewport = area.current!;
+    if (viewport.scrollTop === followTop.current) return;
+    followTop.current = null;
     const middle =
       viewport.getBoundingClientRect().top + viewport.clientHeight / 2;
     const i = Array.from(book.current!.children).findLastIndex(
@@ -379,7 +402,8 @@ function Preview({
   }
   function resize(value: string) {
     setZoom(value);
-    requestAnimationFrame(() => go(page));
+    if (!original || !playable || !position.playing)
+      requestAnimationFrame(() => go(page));
   }
   const levels = ["fit", "width", "100", "125", "150", "200"];
   return (
