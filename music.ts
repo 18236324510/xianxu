@@ -91,11 +91,19 @@ export function arrange(changes: Change[], simple = false): Hit[] {
       v === "x" ? [] : [6 - i],
     );
     if (simple) return { at, picks: [], sweep: strings[0] };
-    return {
-      at,
-      picks: [[strings[[0, 2, 1, 2, 0, 2, 1, 2][i]] ?? 1, -1]],
-    } as Hit;
-  }).filter((n) => changes.length && (n.sweep || n.picks.length));
+    const treble = [3, 2, 1].filter((s) => strings.includes(s));
+    const pattern = [
+      strings[0],
+      treble[0],
+      treble[1],
+      treble[0],
+      treble.at(-1),
+      treble[0],
+      treble[1],
+      treble[0],
+    ];
+    return { at, picks: pattern[i] ? [[pattern[i], -1]] : [] } as Hit;
+  }).filter((n) => n.sweep || n.picks.length);
 }
 export const lesson: Song = {
   id: "lesson",

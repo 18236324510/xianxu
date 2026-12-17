@@ -2,7 +2,6 @@ import FFT from "fft.js";
 import {
   arrange,
   names,
-  shapes,
   tuning,
   type Song,
   type Bar,

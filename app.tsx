@@ -1,0 +1,991 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ArrowRight,
+  AudioLines,
+  BookOpen,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  Download,
+  FileMusic,
+  Grid2X2,
+  Guitar,
+  Hand,
+  Headphones,
+  LibraryBig,
+  Lightbulb,
+  Metronome,
+  Mic,
+  Minus,
+  Music2,
+  Pause,
+  Play,
+  Plus,
+  Printer,
+  Repeat2,
+  RotateCcw,
+  Settings2,
+  SkipBack,
+  SkipForward,
+  SquarePen,
+  Timer,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import {
+  Player,
+  audition,
+  type Position,
+  type Settings,
+  type Mode,
+} from "./audio";
+import {
+  arrange,
+  chordAt,
+  clock,
+  lesson,
+  shapes,
+  sounded,
+  type Song,
+} from "./music";
+import { embedded, library, recording, midi, type Entry } from "./library";
+import { Diagram, Score } from "./score";
+import { Landscape } from "./landscape";
+import { Chords, Dialog, Editor, Importer, Tuner } from "./tools";
+
+const originals: Entry[] = [...embedded, lesson].map((song) => ({ song }));
+const Cover = memo(Landscape);
+function Compare({ other, open }: { other: Entry; open: () => void }) {
+  const [reference, auto] = embedded;
+  const sameRoot = (chord: string) => chord.replace(/maj7|sus[24]|5|\/.*/g, "");
+  let exact = 0,
+    reduced = 0;
+  const different = new Set<number>();
+  reference.bars.forEach((b, i) => {
+    for (const at of [0, 8]) {
+      const a = chordAt(b, at),
+        c = auto.bars[i] ? chordAt(auto.bars[i], at) : "";
+      if (a === c) exact++;
+      if (sameRoot(a) === sameRoot(c)) reduced++;
+      else different.add(i + 1);
+    }
+  });
+  return (
+    <div className="compare">
+      <h4>原始两版对照 · 不含个人校订</h4>
+      <p>
+        录音自动估计 {auto.bpm} BPM、夹 {auto.capo} 品，共 {auto.bars.length}{" "}
+        小节（含尾音）；参考谱标记 71 BPM、夹 3 品，共 92 小节。
+      </p>
+      <p>
+        在参考谱的每小节第 1、3 拍，共 184 个位置：和弦名完全一致 {exact}{" "}
+        个；只比根音和大小类别（省略挂留、转位等）一致 {reduced} 个。不同处在第{" "}
+        {[...different].join("、")} 小节。此对照不衡量旋律和节奏的准确率。
+      </p>
+      <button className="soft full" onClick={open}>
+        在这里切换到{other.song.kind}版 <ArrowRight />
+      </button>
+    </div>
+  );
+}
+const titles = {
+  import: "导入音频",
+  library: "我的曲库",
+  chords: "和弦库",
+  tuner: "标准调音",
+  help: "新手指南",
+  export: "导出乐谱",
+  edit: "校订乐谱",
+  about: "乐谱来源",
+};
+type Panel = keyof typeof titles;
+const defaults: Settings = {
+  speed: 1,
+  mode: "吉他",
+  volume: 0.8,
+  count: false,
+  metronome: false,
+  loop: false,
+  start: 0,
+  end: 2,
+};
+function Logo() {
+  return (
+    <div className="logo">
+      <svg viewBox="0 0 40 42" fill="none">
+        <path
+          d="M4 5 C10 -1 31 -1 36 5S38 28 23 39Q20 41 17 39C1 28 -2 11 4 5"
+          fill="var(--green)"
+        />
+        <g stroke="#fff" strokeLinecap="round" strokeWidth="2.6">
+          <path d="M10 15v6m5-10v14M20 7v22M25 12v12m5-9v6" />
+        </g>
+      </svg>
+      弦序
+    </div>
+  );
+}
+function Switch({
+  label,
+  value,
+  toggle,
+}: {
+  label: string;
+  value: boolean;
+  toggle: () => void;
+}) {
+  return (
+    <button
+      aria-label={label}
+      role="switch"
+      aria-checked={value}
+      className="toggle"
+      onClick={toggle}
+    >
+      <i />
+    </button>
+  );
+}
+function Wave({
+  song,
+  percent,
+  seek,
+}: {
+  song: Song;
+  percent: number;
+  seek: (n: number) => void;
+}) {
+  const path = useMemo(
+    () =>
+      Array.from({ length: 280 }, (_, i) => {
+        const bar = song.bars[Math.floor((i * song.bars.length) / 280)];
+        const level =
+          song.peaks?.[Math.floor((i * song.peaks.length) / 280)] ??
+          bar.notes.length * (4 + 3 * Math.abs(Math.cos(i * 2.5)));
+        const h = Math.max(1, Math.min(16, level * 0.155));
+        return `M${i * 4 + 2} ${17 - h}v${h * 2}`;
+      }).join(""),
+    [song],
+  );
+  return (
+    <div className="wave">
+      <svg viewBox="0 0 1120 34" preserveAspectRatio="none">
+        <path d={path} stroke="#c7d3ca" strokeWidth="2.45" />
+        <path
+          d={path}
+          stroke="var(--green)"
+          strokeWidth="2.45"
+          style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
+        />
+      </svg>
+      <i style={{ left: `${percent}%` }} />
+      <input
+        aria-label="播放进度"
+        type="range"
+        min="0"
+        max="100"
+        step=".01"
+        value={percent}
+        onChange={(e) => seek(+e.target.value)}
+      />
+    </div>
+  );
+}
+function App() {
+  const [entries, setEntries] = useState(originals);
+  const [entry, setEntry] = useState(originals[0]);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [incoming, setIncoming] = useState<File>();
+  const [position, report] = useState<Position>({
+    tick: 0,
+    playing: false,
+    countdown: 0,
+  });
+  const [settings, configure] = useState(defaults);
+  const [simple, simplify] = useState(false),
+    [numbers, numbered] = useState(true),
+    [columns, zoom] = useState(2);
+  const [focus, focusScore] = useState(false);
+  const [notice, notify] = useState(""),
+    [drag, dragging] = useState(false);
+  const [player] = useState(() => new Player(report, notify));
+  const scroller = useRef<HTMLDivElement>(null);
+  const pendingTick = useRef(0);
+  const raw = entry.song;
+  const other =
+    raw.recording === "included"
+      ? entries.find((e) => e.song.recording === "included" && entry !== e)
+      : null;
+  const song = useMemo(
+    () =>
+      simple
+        ? {
+            ...raw,
+            bars: raw.bars.map((b) =>
+              b.changes.length ? { ...b, notes: arrange(b.changes, true) } : b,
+            ),
+          }
+        : raw,
+    [raw, simple],
+  );
+  const { bars, bpm, capo, sections } = song;
+  const length = bars.length * 16;
+  const { playing, countdown } = position;
+  const tick = Math.min(length - 0.001, Math.max(0, position.tick)),
+    index = Math.floor(tick / 16),
+    local = tick % 16;
+  const bar = bars[index],
+    chord = chordAt(bar, local);
+  const upcoming =
+    bar.changes.find((c) => c[0] > local)?.[1] ??
+    bars[index + 1]?.changes[0]?.[1];
+  const section = sections.filter(([at]) => at <= index).at(-1)!;
+  const hit = bar.notes.filter((n) => n.at <= local).at(-1);
+  const currentPicks = hit ? sounded(hit, chord) : [];
+  const change = useCallback(
+    (update: Partial<Settings>) => configure((s) => ({ ...s, ...update })),
+    [],
+  );
+  useEffect(() => {
+    library()
+      .then((records) => {
+        const all = originals.map(
+          (e) => records.find((r) => r.song.id === e.song.id) ?? e,
+        );
+        setEntries([
+          ...all,
+          ...records.filter(
+            (e) => !originals.some((r) => r.song.id === e.song.id),
+          ),
+        ]);
+        setEntry((old) => all.find((e) => e.song.id === old.song.id) ?? old);
+      })
+      .catch(() => notify("浏览器阻止了本地存储，本次练习仍可使用。"));
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => notify(""), 4500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    const url = recording(entry);
+    player.load(url);
+    if (pendingTick.current) player.seek(pendingTick.current);
+    pendingTick.current = 0;
+    return () => {
+      player.stop();
+      if (url && entry.file) URL.revokeObjectURL(url);
+    };
+  }, [player, entry]);
+  useEffect(() => player.update(settings), [player, settings]);
+  useEffect(() => {
+    const node = scroller.current?.querySelector(".selected");
+    node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [section]);
+  const seek = useCallback(
+    (t: number) => {
+      t = Math.max(0, Math.min(length - 1, t));
+      if (
+        settings.loop &&
+        (t < settings.start * 16 || t >= settings.end * 16)
+      ) {
+        const next = { ...settings, loop: false };
+        player.update(next);
+        configure(next);
+      }
+      player.seek(t);
+      const target = document
+        .querySelector(`[data-bar="${Math.floor(t / 16) + 1}"]`)
+        ?.closest(".line");
+      target?.scrollIntoView({ block: "nearest" });
+    },
+    [player, length, settings],
+  );
+  function toggle() {
+    if (playing) player.stop();
+    else player.play(song, settings, tick);
+  }
+  function show(which: Panel, file?: File) {
+    player.stop();
+    setPanel(which);
+    setIncoming(file);
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        panel ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        (e.target instanceof HTMLElement &&
+          ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName))
+      )
+        return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        toggle();
+      }
+      if (e.code === "ArrowRight" || e.code === "ArrowLeft") {
+        e.preventDefault();
+        seek((index + (e.code === "ArrowRight" ? 1 : -1)) * 16);
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  function choose(next: Entry, at = 0) {
+    player.stop();
+    pendingTick.current = Math.min(at, next.song.bars.length * 16 - 1);
+    setPanel(null);
+    setEntry(next);
+    simplify(false);
+    player.seek(0);
+    change({
+      loop: false,
+      start: 0,
+      end: Math.min(2, next.song.bars.length),
+      mode: "吉他",
+    });
+  }
+  async function save(next: Entry, edited = false) {
+    setEntries((all) =>
+      all.some((e) => e.song.id === next.song.id)
+        ? all.map((e) => (e.song.id === next.song.id ? next : e))
+        : [...all, next],
+    );
+    if (edited) {
+      pendingTick.current = tick;
+      setEntry(next);
+      setPanel(null);
+      simplify(false);
+    } else choose(next);
+    try {
+      await library(next);
+      notify(
+        edited
+          ? "已保存校订"
+          : `已生成 ${next.song.bars.length} 小节，已存入本机曲库。`,
+      );
+    } catch {
+      notify("已打开乐谱，但本机存储失败。请在关闭前导出。");
+    }
+  }
+  async function remove(e: Entry) {
+    const original = originals.find((r) => r.song.id === e.song.id);
+    if (
+      !window.confirm(
+        original
+          ? "恢复内置版本，放弃所有校订？"
+          : "从本机删除这首曲子和音频？",
+      )
+    )
+      return;
+    try {
+      await library(e.song.id);
+    } catch {
+      notify("未能从本机存储删除。");
+      return;
+    }
+    setEntries((all) =>
+      all.flatMap((v) => (v === e ? (original ? [original] : []) : [v])),
+    );
+    if (e === entry) choose(original ?? originals[0]);
+  }
+  function loop() {
+    if (settings.loop) return change({ loop: false });
+    change({ loop: true, start: index, end: Math.min(index + 2, bars.length) });
+    seek(index * 16);
+  }
+  const modes: Mode[] = song.recording ? ["吉他", "原音", "合奏"] : ["吉他"];
+  const tag = song.edited ? "已校订" : song.kind;
+  return (
+    <div
+      className={`app ${focus ? "focus" : ""}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!panel) dragging(true);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        dragging(false);
+        if (!panel) show("import", e.dataTransfer.files[0]);
+      }}
+    >
+      <nav>
+        <div className="frame">
+          <Logo />
+          <div className="navgroup">
+            <button className="nav-active" onClick={() => seek(index * 16)}>
+              <AudioLines />
+              练习室
+            </button>
+            <button onClick={() => show("library")}>
+              <LibraryBig />
+              我的曲库
+            </button>
+            <button onClick={() => show("chords")}>
+              <Grid2X2 />
+              和弦库
+            </button>
+          </div>
+          <div className="spacer" />
+          <button className="tune" onClick={() => show("tuner")}>
+            <Mic />
+            调音器
+          </button>
+          <button
+            className="icon guide"
+            aria-label="新手指南"
+            title="新手指南"
+            onClick={() => show("help")}
+          >
+            <CircleHelp />
+          </button>
+          <button className="primary" onClick={() => show("import")}>
+            <Plus />
+            导入音频
+          </button>
+        </div>
+      </nav>
+      <main className="frame">
+        <section className="paper">
+          <header className="hero">
+            <Cover />
+            <div className="hero-content">
+              <div className="headline">
+                <h1 title={song.title}>{song.title}</h1>
+                <button className="tag" onClick={() => show("about")}>
+                  {tag}
+                  <ChevronDown />
+                </button>
+                {simple && <span className="tag">简易扫弦</span>}
+              </div>
+              <div className="meta">
+                <span>1 = {song.key.replace("b", "♭")}</span>
+                <span>4/4 拍</span>
+                <span>
+                  <Music2 />
+                  {Math.round(bpm)} BPM
+                </span>
+                <span>
+                  <Guitar />
+                  {capo ? `变调夹 ${capo} 品` : "不夹变调夹"}
+                </span>
+                <span>{bars.length} 小节</span>
+              </div>
+            </div>
+          </header>
+          <div className="toolbar">
+            <div className="sections" ref={scroller}>
+              {sections.map(([at, name]) => (
+                <button
+                  key={at}
+                  className={section[0] === at ? "selected" : ""}
+                  onClick={() => seek(at * 16)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            <div className="tools">
+              <button className="focusBtn" onClick={() => focusScore(!focus)}>
+                {focus ? "退出专注" : "专注"}
+              </button>
+              <button
+                className="icon"
+                aria-label="缩小"
+                title="增加每行小节"
+                disabled={columns === 3}
+                onClick={() => zoom(columns + 1)}
+              >
+                <Minus />
+              </button>
+              <span>{["", "125%", "100%", "90%"][columns]}</span>
+              <button
+                className="icon"
+                aria-label="放大"
+                title="减少每行小节"
+                disabled={columns === 1}
+                onClick={() => zoom(columns - 1)}
+              >
+                <Plus />
+              </button>
+              <button
+                className="icon"
+                aria-label="校订"
+                title="校订当前小节"
+                onClick={() => show("edit")}
+              >
+                <SquarePen />
+              </button>
+              <button
+                className="icon"
+                aria-label="导出"
+                title="导出乐谱"
+                onClick={() => show("export")}
+              >
+                <Download />
+              </button>
+            </div>
+          </div>
+          <Score
+            {...{ song, tick, numbers, columns }}
+            follow={true}
+            a={settings.loop ? settings.start : -1}
+            b={settings.loop ? settings.end : -1}
+            onSeek={seek}
+          />
+        </section>
+        <aside>
+          <section className="card finger">
+            <header>
+              <h2>
+                <Hand />
+                {chord ? "和弦指法" : "单音指法"}
+              </h2>
+              {chord && (
+                <button className="quiet" onClick={() => audition(chord, capo)}>
+                  <Volume2 />
+                  试听
+                </button>
+              )}
+            </header>
+            {chord ? (
+              <>
+                <div className="chord-title">{chord}</div>
+                <Diagram
+                  chord={chord}
+                  playing={
+                    playing && !countdown ? currentPicks.map((p) => p[0]) : []
+                  }
+                />
+                <div className="legend">
+                  <span>○ 空弦</span>
+                  <span>× 不弹</span>
+                  <span>数字为指法</span>
+                </div>
+                <button className="next" onClick={() => show("chords")}>
+                  {upcoming ? (
+                    <>
+                      下一个和弦 <ArrowRight />
+                      <b>{upcoming}</b>
+                    </>
+                  ) : (
+                    "查看和弦库"
+                  )}
+                </button>
+              </>
+            ) : (
+              <div className="single">
+                <b>
+                  {currentPicks.length
+                    ? `${currentPicks[0][0]} 弦 · ${currentPicks[0][1]} 品`
+                    : "休止"}
+                </b>
+                {[1, 2, 3, 4, 5, 6].map((s) => (
+                  <div
+                    key={s}
+                    className={
+                      currentPicks.some((p) => p[0] === s) ? "lit" : ""
+                    }
+                  >
+                    {s} 弦<i />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="card settings">
+            <header>
+              <h2>
+                <Settings2 />
+                练习设置
+              </h2>
+              <button
+                className="icon"
+                title="重置设置"
+                aria-label="重置设置"
+                onClick={() => {
+                  player.stop();
+                  configure({ ...defaults, end: Math.min(2, bars.length) });
+                  simplify(false);
+                  numbered(true);
+                }}
+              >
+                <RotateCcw />
+              </button>
+            </header>
+            <div className="setting">
+              <Metronome />
+              节拍器
+              <Switch
+                label="节拍器"
+                value={settings.metronome}
+                toggle={() => change({ metronome: !settings.metronome })}
+              />
+            </div>
+            <div className="setting">
+              <Timer />
+              预备 4 拍
+              <Switch
+                label="预备拍"
+                value={settings.count}
+                toggle={() => change({ count: !settings.count })}
+              />
+            </div>
+            <div className="setting">
+              <Repeat2 />
+              A-B 循环
+              <Switch label="A-B 循环" value={settings.loop} toggle={loop} />
+            </div>
+            {settings.loop && (
+              <div className="range">
+                <label>
+                  A
+                  <select
+                    aria-label="循环起点"
+                    value={settings.start}
+                    onChange={(e) =>
+                      change({
+                        start: +e.target.value,
+                        end: Math.max(+e.target.value + 1, settings.end),
+                      })
+                    }
+                  >
+                    {bars.map((_, i) => (
+                      <option key={i} value={i}>
+                        {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                至
+                <label>
+                  B
+                  <select
+                    aria-label="循环终点"
+                    value={settings.end}
+                    onChange={(e) => change({ end: +e.target.value })}
+                  >
+                    {bars.map((_, i) =>
+                      i >= settings.start ? (
+                        <option key={i} value={i + 1}>
+                          {i + 1}
+                        </option>
+                      ) : null,
+                    )}
+                  </select>
+                </label>
+                小节
+              </div>
+            )}
+            {raw.kind !== "旋律估计" && (
+              <div className="setting">
+                <BookOpen />
+                简易扫弦
+                <Switch
+                  label="简易扫弦"
+                  value={simple}
+                  toggle={() => {
+                    player.stop();
+                    simplify(!simple);
+                  }}
+                />
+              </div>
+            )}
+            {raw.kind === "参考校订" && (
+              <div className="setting">
+                <FileMusic />
+                显示品位
+                <Switch
+                  label="显示品位"
+                  value={numbers}
+                  toggle={() => numbered(!numbers)}
+                />
+              </div>
+            )}
+          </section>
+          <button
+            className={`hint ${settings.loop ? "loop-hint" : ""}`}
+            onClick={() => show("help")}
+          >
+            <Lightbulb />
+            <div>
+              <b>练习小贴士</b>
+              <p>
+                {chord
+                  ? shapes[chord][1].includes("T")
+                    ? "T 表示用拇指绕过琴颈按住低音弦。"
+                    : simple
+                      ? "先练每拍向下一扫，换和弦时右手别停。"
+                      : hit?.sweep
+                        ? "下扫从粗弦扫向细弦，上扫轻轻带过高音弦。"
+                        : "拇指负责 6、5、4 弦，食指、中指和无名指依次拨 3、2、1 弦。"
+                  : "六线谱从上到下是 1 到 6 弦。数字代表品位，0 表示空弦。"}
+              </p>
+            </div>
+          </button>
+        </aside>
+      </main>
+      <footer>
+        <div className="frame">
+          <div className="progress">
+            <time>{clock((tick * 15) / bpm)}</time>
+            <Wave
+              song={song}
+              percent={(tick / length) * 100}
+              seek={(p) => seek((p / 100) * length)}
+            />
+            <time>{clock((length * 15) / bpm)}</time>
+          </div>
+          <div className="transport">
+            <div className="left">
+              <div className="mode">
+                <Headphones />
+                <select
+                  aria-label="播放音源"
+                  value={settings.mode}
+                  onChange={(e) => change({ mode: e.target.value as Mode })}
+                >
+                  {modes.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+                <ChevronDown />
+              </div>
+              <span>
+                第 <b>{index + 1}</b> / {bars.length} 小节
+              </span>
+              <div className="beats">
+                {[0, 1, 2, 3].map((n) => (
+                  <i
+                    className={Math.floor(local / 4) === n ? "now" : ""}
+                    key={n}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="center">
+              <button
+                title="上一小节（←）"
+                aria-label="上一小节"
+                className="icon"
+                disabled={!index}
+                onClick={() => seek((index - 1) * 16)}
+              >
+                <SkipBack />
+              </button>
+              <button
+                className="play"
+                aria-label={playing ? "暂停" : "播放"}
+                title="空格键 播放 / 暂停"
+                onClick={toggle}
+              >
+                {countdown || (playing ? <Pause /> : <Play />)}
+              </button>
+              <button
+                title="下一小节（→）"
+                aria-label="下一小节"
+                className="icon"
+                disabled={index === bars.length - 1}
+                onClick={() => seek((index + 1) * 16)}
+              >
+                <SkipForward />
+              </button>
+            </div>
+            <div className="right">
+              <div className="speed">
+                <select
+                  aria-label="播放速度"
+                  value={settings.speed}
+                  onChange={(e) => change({ speed: +e.target.value })}
+                >
+                  {[0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5].map(
+                    (v) => (
+                      <option key={v} value={v}>
+                        {v === 1 ? "1.0" : v}×
+                      </option>
+                    ),
+                  )}
+                </select>
+                <ChevronDown />
+              </div>
+              <button
+                aria-label="静音切换"
+                className="icon"
+                onClick={() => change({ volume: settings.volume ? 0 : 0.8 })}
+              >
+                {settings.volume ? <Volume2 /> : <VolumeX />}
+              </button>
+              <input
+                aria-label="音量"
+                type="range"
+                min="0"
+                max="1"
+                step=".01"
+                value={settings.volume}
+                onChange={(e) => change({ volume: +e.target.value })}
+              />
+            </div>
+          </div>
+        </div>
+      </footer>
+      {notice && <div role="status">{notice}</div>}
+      {drag && (
+        <div className="drag" onDragLeave={() => dragging(false)}>
+          松开文件，开始本地转谱
+        </div>
+      )}
+      {panel && (
+        <Dialog
+          title={
+            titles[panel] + (panel === "edit" ? ` · 第 ${index + 1} 小节` : "")
+          }
+          onClose={() => setPanel(null)}
+          wide={panel === "library" || panel === "chords"}
+        >
+          {panel === "import" && (
+            <Importer initial={incoming} done={(e) => void save(e)} />
+          )}
+          {panel === "library" && (
+            <>
+              <p>点击曲目开始练习。导入的音频和乐谱保存在当前浏览器中。</p>
+              {entries.map((e) => (
+                <div key={e.song.id} className="entry">
+                  <button onClick={() => choose(e)}>
+                    <FileMusic />
+                    <span>
+                      <b>{e.song.title}</b>
+                      <small>
+                        {e.song.kind}
+                        {e.song.edited ? " · 已改" : ""}　{e.song.bpm} BPM　
+                        {e.song.bars.length} 小节
+                      </small>
+                    </span>
+                    {e === entry && <Check />}
+                  </button>
+                  {(e.song.edited || e.file) && (
+                    <button
+                      className="icon"
+                      aria-label={e.file ? "删除" : "恢复"}
+                      onClick={() => void remove(e)}
+                    >
+                      {e.file ? <Trash2 /> : <RotateCcw />}
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button className="primary full" onClick={() => show("import")}>
+                <Plus />
+                导入音频
+              </button>
+            </>
+          )}
+          {panel === "chords" && <Chords song={song} />}
+          {panel === "tuner" && <Tuner />}
+          {panel === "edit" && (
+            <Editor
+              song={raw}
+              index={index}
+              save={(s) => void save({ ...entry, song: s }, true)}
+            />
+          )}
+          {panel === "help" && (
+            <>
+              <h4>01　调音，再夹变调夹</h4>
+              <p>
+                先用调音器校准 E A D G B E，最粗的是 6 弦。
+                {capo
+                  ? `夹在第 ${capo} 品，谱上 0 代表夹子处空弦，1 是再高一品。`
+                  : "本曲不需要变调夹。"}
+              </p>
+              <h4>02　读懂两种数字</h4>
+              <p>
+                和弦图左粗右细，圆点 1 至 4 对应食指到小指。六线谱最上面是最细的
+                1 弦；线上的数字是品位，竖直对齐表示一起弹。×
+                在和弦图上是不弹，在六线谱上则按和弦拨响。↓ 下扫，↑ 回扫。
+              </p>
+              <h4>03　先练两小节</h4>
+              <p>
+                点谱面定位，选择
+                0.5×，开启预备拍和循环。双横梁每拍四下，单横梁每拍两下。跟不上时先练简易扫弦，连续弹稳三遍再加速。
+              </p>
+              <h4>04　边听边核对</h4>
+              <p>
+                空格播放或暂停，← →
+                切换小节。可切换吉他、原音与合奏。铅笔图标可修正和弦、品位、速度与起拍。选到循环外会退出循环。
+              </p>
+              <button
+                className="primary full"
+                onClick={() => {
+                  change({
+                    speed: 0.5,
+                    count: true,
+                    loop: true,
+                    start: index,
+                    end: Math.min(index + 2, bars.length),
+                  });
+                  player.seek(index * 16);
+                  setPanel(null);
+                }}
+              >
+                从这里开始半速练习
+              </button>
+            </>
+          )}
+          {panel === "about" && (
+            <>
+              <h4>
+                {raw.kind} · {bpm} BPM · 起拍 {raw.offset.toFixed(3)} 秒
+              </h4>
+              <p>
+                {raw.kind === "参考校订"
+                  ? "按提供的 5 页弹唱谱提取和弦、节奏、简谱和歌词，结合录音校准起拍与速度。扫弦按和弦展开，简谱仅供跟唱。不是自动扒出的原声分轨。"
+                  : raw.kind === "自动编配"
+                    ? "根据音频估计大调调号、速度和半小节和弦，另配固定分解节奏。问号表示和声不确定；转位、挂留与尾音可能识别有误。"
+                    : raw.kind === "旋律估计"
+                      ? "按单音基频估计，按十六分音符量化后映射到吉他指板，不识别和声与演奏技法。"
+                      : "原创四和弦练习。先熟悉分解和弦，再练上下扫弦。"}
+              </p>
+              <p>
+                简易扫弦是另外编配的每拍下扫版。所有校订仅保存在当前浏览器。
+              </p>
+              {other && (
+                <Compare other={other} open={() => choose(other, tick)} />
+              )}
+              <button className="primary full" onClick={() => show("library")}>
+                打开曲库
+              </button>
+            </>
+          )}
+          {panel === "export" && (
+            <>
+              <p>
+                导出当前{simple ? "简易扫弦" : "练习"}版本。打印时选择 A4
+                纵向及「另存为 PDF」。MIDI 包含实际音高和节奏，不含原音与歌词。
+              </p>
+              <button
+                className="primary full"
+                onClick={() => {
+                  setPanel(null);
+                  setTimeout(() => window.print(), 120);
+                }}
+              >
+                <Printer />
+                打印 / 保存为 PDF
+              </button>
+              <button className="soft full" onClick={() => midi(song)}>
+                <Download />
+                导出 MIDI
+              </button>
+            </>
+          )}
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<App />);
