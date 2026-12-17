@@ -118,8 +118,7 @@ h2,
 .mode,
 .speed,
 .inside header,
-.chips,
-.entry {
+.chips {
   display: flex;
   align-items: center;
 }
@@ -363,7 +362,7 @@ h3 i {
   user-select: none;
   margin-bottom: 12px;
 }
-.measure:hover .wash[fill="transparent"] {
+.line .measure:hover .wash[fill="transparent"] {
   fill: #f6f8f5;
 }
 aside {
@@ -829,36 +828,6 @@ fieldset {
 }
 .fields select {
   margin: 0;
-}
-.entry {
-  gap: 6px;
-  border-bottom: 1px solid var(--line);
-  padding: 5px 0;
-}
-.entry button:first-child {
-  flex: 1;
-  min-width: 0;
-  justify-content: start;
-  gap: 16px;
-  text-align: left;
-}
-.entry svg {
-  color: var(--green);
-  width: 22px;
-  height: 22px;
-}
-.entry span {
-  overflow: hidden;
-  flex: 1;
-}
-.entry b,
-.entry small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.entry small {
-  margin-top: 7px;
 }
 .chips {
   gap: 6px;

@@ -344,7 +344,7 @@ function Measure({
   );
 }
 
-const Line = memo(function Line({
+export const Line = memo(function Line({
   song,
   start,
   count,
@@ -362,7 +362,7 @@ const Line = memo(function Line({
   a: number;
   b: number;
   numbers: boolean;
-  onSeek: (t: number) => void;
+  onSeek?: (t: number) => void;
   columns: number;
 }) {
   const bars = song.bars.slice(start, start + count);
@@ -372,10 +372,13 @@ const Line = memo(function Line({
   const hasVoice = bars.some((bar) => bar.voice?.length);
   return (
     <svg
-      className="line"
+      className={onSeek ? "line" : "print-line"}
       viewBox={`0 0 ${view} ${hasVoice ? 242 : 183}`}
+      width={onSeek ? undefined : view}
+      height={onSeek ? undefined : hasVoice ? 242 : 183}
       data-start={start}
       onClick={(event) => {
+        if (!onSeek) return;
         const bounds = event.currentTarget.getBoundingClientRect();
         const rel = Math.max(
           0,

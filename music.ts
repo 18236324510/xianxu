@@ -105,6 +105,15 @@ export function arrange(changes: Change[], simple = false): Hit[] {
     return { at, picks: pattern[i] ? [[pattern[i], -1]] : [] } as Hit;
   }).filter((n) => n.sweep || n.picks.length);
 }
+export function practiceVersion(song: Song, simple: boolean): Song {
+  if (!simple) return song;
+  return {
+    ...song,
+    bars: song.bars.map((bar) =>
+      bar.changes.length ? { ...bar, notes: arrange(bar.changes, true) } : bar,
+    ),
+  };
+}
 export const lesson: Song = {
   id: "lesson",
   title: "山间来信",

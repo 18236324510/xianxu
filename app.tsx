@@ -4,7 +4,6 @@ import {
   ArrowRight,
   AudioLines,
   BookOpen,
-  Check,
   ChevronDown,
   CircleHelp,
   Download,
@@ -30,7 +29,6 @@ import {
   SkipForward,
   SquarePen,
   Timer,
-  Trash2,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -42,7 +40,7 @@ import {
   type Mode,
 } from "./audio";
 import {
-  arrange,
+  practiceVersion,
   chordAt,
   clock,
   lesson,
@@ -54,6 +52,7 @@ import { embedded, library, recording, midi, type Entry } from "./library";
 import { Diagram, Score } from "./score";
 import { Landscape } from "./landscape";
 import { Chords, Dialog, Editor, Importer, Tuner } from "./tools";
+import { Catalog } from "./catalog";
 
 const originals: Entry[] = [...embedded, lesson].map((song) => ({ song }));
 const Cover = memo(Landscape);
@@ -92,7 +91,6 @@ function Compare({ other, open }: { other: Entry; open: () => void }) {
 }
 const titles = {
   import: "导入音频",
-  library: "我的曲库",
   chords: "和弦库",
   tuner: "标准调音",
   help: "新手指南",
@@ -196,6 +194,10 @@ function Wave({
 function App() {
   const [entries, setEntries] = useState(originals);
   const [entry, setEntry] = useState(originals[0]);
+  const [route, setRoute] = useState(location.hash);
+  const inCatalog = route.startsWith("#library/");
+  const selected =
+    entries.find((e) => e.song.id === route.slice("#library/".length)) ?? entry;
   const [panel, setPanel] = useState<Panel | null>(null);
   const [incoming, setIncoming] = useState<File>();
   const [position, report] = useState<Position>({
@@ -218,18 +220,7 @@ function App() {
     raw.recording === "included"
       ? entries.find((e) => e.song.recording === "included" && entry !== e)
       : null;
-  const song = useMemo(
-    () =>
-      simple
-        ? {
-            ...raw,
-            bars: raw.bars.map((b) =>
-              b.changes.length ? { ...b, notes: arrange(b.changes, true) } : b,
-            ),
-          }
-        : raw,
-    [raw, simple],
-  );
+  const song = useMemo(() => practiceVersion(raw, simple), [raw, simple]);
   const { bars, bpm, capo, sections } = song;
   const length = bars.length * 16;
   const { playing, countdown } = position;
@@ -248,6 +239,32 @@ function App() {
     (update: Partial<Settings>) => configure((s) => ({ ...s, ...update })),
     [],
   );
+  useEffect(() => {
+    function navigate() {
+      player.stop();
+      setPanel(null);
+      setRoute(location.hash);
+    }
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, [player]);
+  useEffect(() => {
+    document.title = inCatalog ? "我的曲库 · 弦序" : "弦序 · 吉他练习室";
+  }, [inCatalog]);
+  function openCatalog(next: Entry) {
+    player.stop();
+    setPanel(null);
+    const hash = `#library/${next.song.id}`;
+    if (inCatalog) history.replaceState(null, "", hash);
+    else history.pushState(null, "", hash);
+    setRoute(hash);
+  }
+  function practice(next: Entry, asSimple: boolean) {
+    if (next !== entry) choose(next);
+    simplify(asSimple);
+    history.pushState(null, "", "#practice");
+    setRoute("#practice");
+  }
   useEffect(() => {
     library()
       .then((records) => {
@@ -283,7 +300,7 @@ function App() {
   useEffect(() => {
     const node = scroller.current?.querySelector(".selected");
     node?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [section]);
+  }, [section, inCatalog]);
   const seek = useCallback(
     (t: number) => {
       t = Math.max(0, Math.min(length - 1, t));
@@ -316,6 +333,7 @@ function App() {
     function key(e: KeyboardEvent) {
       if (
         panel ||
+        inCatalog ||
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -360,7 +378,8 @@ function App() {
       setEntry(next);
       setPanel(null);
       simplify(false);
-    } else choose(next);
+    } else if (inCatalog) openCatalog(next);
+    else choose(next);
     try {
       await library(next);
       notify(
@@ -391,7 +410,9 @@ function App() {
     setEntries((all) =>
       all.flatMap((v) => (v === e ? (original ? [original] : []) : [v])),
     );
-    if (e === entry) choose(original ?? originals[0]);
+    const fallback = original ?? entries.find((v) => v !== e) ?? originals[0];
+    if (e === entry) choose(fallback);
+    if (e === selected) openCatalog(fallback);
   }
   function loop() {
     if (settings.loop) return change({ loop: false });
@@ -402,7 +423,7 @@ function App() {
   const tag = song.edited ? "已校订" : song.kind;
   return (
     <div
-      className={`app ${focus ? "focus" : ""}`}
+      className={`app ${inCatalog ? "in-catalog" : focus ? "focus" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         if (!panel) dragging(true);
@@ -417,11 +438,19 @@ function App() {
         <div className="frame">
           <Logo />
           <div className="navgroup">
-            <button className="nav-active" onClick={() => seek(index * 16)}>
+            <button
+              className={!inCatalog ? "nav-active" : ""}
+              onClick={() =>
+                inCatalog ? practice(entry, simple) : seek(index * 16)
+              }
+            >
               <AudioLines />
               练习室
             </button>
-            <button onClick={() => show("library")}>
+            <button
+              className={inCatalog ? "nav-active" : ""}
+              onClick={() => openCatalog(inCatalog ? selected : entry)}
+            >
               <LibraryBig />
               我的曲库
             </button>
@@ -449,389 +478,420 @@ function App() {
           </button>
         </div>
       </nav>
-      <main className="frame">
-        <section className="paper">
-          <header className="hero">
-            <Cover />
-            <div className="hero-content">
-              <div className="headline">
-                <h1 title={song.title}>{song.title}</h1>
-                <button className="tag" onClick={() => show("about")}>
-                  {tag}
-                  <ChevronDown />
-                </button>
-                {simple && <span className="tag">简易扫弦</span>}
-              </div>
-              <div className="meta">
-                <span>1 = {song.key.replace("b", "♭")}</span>
-                <span>4/4 拍</span>
-                <span>
-                  <Music2 />
-                  {Math.round(bpm)} BPM
-                </span>
-                <span>
-                  <Guitar />
-                  {capo ? `变调夹 ${capo} 品` : "不夹变调夹"}
-                </span>
-                <span>{bars.length} 小节</span>
-              </div>
-            </div>
-          </header>
-          <div className="toolbar">
-            <div className="sections" ref={scroller}>
-              {sections.map(([at, name]) => (
-                <button
-                  key={at}
-                  className={section[0] === at ? "selected" : ""}
-                  onClick={() => seek(at * 16)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-            <div className="tools">
-              <button className="focusBtn" onClick={() => focusScore(!focus)}>
-                {focus ? "退出专注" : "专注"}
-              </button>
-              <button
-                className="icon"
-                aria-label="缩小"
-                title="增加每行小节"
-                disabled={columns === 3}
-                onClick={() => zoom(columns + 1)}
-              >
-                <Minus />
-              </button>
-              <span>{["", "125%", "100%", "90%"][columns]}</span>
-              <button
-                className="icon"
-                aria-label="放大"
-                title="减少每行小节"
-                disabled={columns === 1}
-                onClick={() => zoom(columns - 1)}
-              >
-                <Plus />
-              </button>
-              <button
-                className="icon"
-                aria-label="校订"
-                title="校订当前小节"
-                onClick={() => show("edit")}
-              >
-                <SquarePen />
-              </button>
-              <button
-                className="icon"
-                aria-label="导出"
-                title="导出乐谱"
-                onClick={() => show("export")}
-              >
-                <Download />
-              </button>
-            </div>
-          </div>
-          <Score
-            {...{ song, tick, numbers, columns }}
-            follow={true}
-            a={settings.loop ? settings.start : -1}
-            b={settings.loop ? settings.end : -1}
-            onSeek={seek}
-          />
-        </section>
-        <aside>
-          <section className="card finger">
-            <header>
-              <h2>
-                <Hand />
-                {chord ? "和弦指法" : "单音指法"}
-              </h2>
-              {chord && (
-                <button className="quiet" onClick={() => audition(chord, capo)}>
-                  <Volume2 />
-                  试听
-                </button>
-              )}
-            </header>
-            {chord ? (
-              <>
-                <div className="chord-title">{chord}</div>
-                <Diagram
-                  chord={chord}
-                  playing={
-                    playing && !countdown ? currentPicks.map((p) => p[0]) : []
-                  }
-                />
-                <div className="legend">
-                  <span>○ 空弦</span>
-                  <span>× 不弹</span>
-                  <span>数字为指法</span>
-                </div>
-                <button className="next" onClick={() => show("chords")}>
-                  {upcoming ? (
-                    <>
-                      下一个和弦 <ArrowRight />
-                      <b>{upcoming}</b>
-                    </>
-                  ) : (
-                    "查看和弦库"
-                  )}
-                </button>
-              </>
-            ) : (
-              <div className="single">
-                <b>
-                  {currentPicks.length
-                    ? `${currentPicks[0][0]} 弦 · ${currentPicks[0][1]} 品`
-                    : "休止"}
-                </b>
-                {[1, 2, 3, 4, 5, 6].map((s) => (
-                  <div
-                    key={s}
-                    className={
-                      currentPicks.some((p) => p[0] === s) ? "lit" : ""
-                    }
-                  >
-                    {s} 弦<i />
+      {inCatalog ? (
+        <Catalog
+          key={entries.length}
+          entries={entries}
+          current={entry}
+          selected={selected}
+          select={openCatalog}
+          practice={practice}
+          remove={remove}
+          notify={notify}
+          initialSimple={simple}
+          numbers={selected === entry ? numbers : true}
+        />
+      ) : (
+        <>
+          <main className="frame">
+            <section className="paper">
+              <header className="hero">
+                <Cover />
+                <div className="hero-content">
+                  <div className="headline">
+                    <h1 title={song.title}>{song.title}</h1>
+                    <button className="tag" onClick={() => show("about")}>
+                      {tag}
+                      <ChevronDown />
+                    </button>
+                    {simple && <span className="tag">简易扫弦</span>}
                   </div>
-                ))}
+                  <div className="meta">
+                    <span>1 = {song.key.replace("b", "♭")}</span>
+                    <span>4/4 拍</span>
+                    <span>
+                      <Music2 />
+                      {Math.round(bpm)} BPM
+                    </span>
+                    <span>
+                      <Guitar />
+                      {capo ? `变调夹 ${capo} 品` : "不夹变调夹"}
+                    </span>
+                    <span>{bars.length} 小节</span>
+                  </div>
+                </div>
+              </header>
+              <div className="toolbar">
+                <div className="sections" ref={scroller}>
+                  {sections.map(([at, name]) => (
+                    <button
+                      key={at}
+                      className={section[0] === at ? "selected" : ""}
+                      onClick={() => seek(at * 16)}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                <div className="tools">
+                  <button
+                    className="focusBtn"
+                    onClick={() => focusScore(!focus)}
+                  >
+                    {focus ? "退出专注" : "专注"}
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label="缩小"
+                    title="增加每行小节"
+                    disabled={columns === 3}
+                    onClick={() => zoom(columns + 1)}
+                  >
+                    <Minus />
+                  </button>
+                  <span>{["", "125%", "100%", "90%"][columns]}</span>
+                  <button
+                    className="icon"
+                    aria-label="放大"
+                    title="减少每行小节"
+                    disabled={columns === 1}
+                    onClick={() => zoom(columns - 1)}
+                  >
+                    <Plus />
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label="校订"
+                    title="校订当前小节"
+                    onClick={() => show("edit")}
+                  >
+                    <SquarePen />
+                  </button>
+                  <button
+                    className="icon"
+                    aria-label="导出"
+                    title="导出乐谱"
+                    onClick={() => show("export")}
+                  >
+                    <Download />
+                  </button>
+                </div>
               </div>
-            )}
-          </section>
-          <section className="card settings">
-            <header>
-              <h2>
-                <Settings2 />
-                练习设置
-              </h2>
+              <Score
+                {...{ song, tick, numbers, columns }}
+                follow={true}
+                a={settings.loop ? settings.start : -1}
+                b={settings.loop ? settings.end : -1}
+                onSeek={seek}
+              />
+            </section>
+            <aside>
+              <section className="card finger">
+                <header>
+                  <h2>
+                    <Hand />
+                    {chord ? "和弦指法" : "单音指法"}
+                  </h2>
+                  {chord && (
+                    <button
+                      className="quiet"
+                      onClick={() => audition(chord, capo)}
+                    >
+                      <Volume2 />
+                      试听
+                    </button>
+                  )}
+                </header>
+                {chord ? (
+                  <>
+                    <div className="chord-title">{chord}</div>
+                    <Diagram
+                      chord={chord}
+                      playing={
+                        playing && !countdown
+                          ? currentPicks.map((p) => p[0])
+                          : []
+                      }
+                    />
+                    <div className="legend">
+                      <span>○ 空弦</span>
+                      <span>× 不弹</span>
+                      <span>数字为指法</span>
+                    </div>
+                    <button className="next" onClick={() => show("chords")}>
+                      {upcoming ? (
+                        <>
+                          下一个和弦 <ArrowRight />
+                          <b>{upcoming}</b>
+                        </>
+                      ) : (
+                        "查看和弦库"
+                      )}
+                    </button>
+                  </>
+                ) : (
+                  <div className="single">
+                    <b>
+                      {currentPicks.length
+                        ? `${currentPicks[0][0]} 弦 · ${currentPicks[0][1]} 品`
+                        : "休止"}
+                    </b>
+                    {[1, 2, 3, 4, 5, 6].map((s) => (
+                      <div
+                        key={s}
+                        className={
+                          currentPicks.some((p) => p[0] === s) ? "lit" : ""
+                        }
+                      >
+                        {s} 弦<i />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+              <section className="card settings">
+                <header>
+                  <h2>
+                    <Settings2 />
+                    练习设置
+                  </h2>
+                  <button
+                    className="icon"
+                    title="重置设置"
+                    aria-label="重置设置"
+                    onClick={() => {
+                      player.stop();
+                      configure({ ...defaults, end: Math.min(2, bars.length) });
+                      simplify(false);
+                      numbered(true);
+                    }}
+                  >
+                    <RotateCcw />
+                  </button>
+                </header>
+                <div className="setting">
+                  <Metronome />
+                  节拍器
+                  <Switch
+                    label="节拍器"
+                    value={settings.metronome}
+                    toggle={() => change({ metronome: !settings.metronome })}
+                  />
+                </div>
+                <div className="setting">
+                  <Timer />
+                  预备 4 拍
+                  <Switch
+                    label="预备拍"
+                    value={settings.count}
+                    toggle={() => change({ count: !settings.count })}
+                  />
+                </div>
+                <div className="setting">
+                  <Repeat2 />
+                  A-B 循环
+                  <Switch
+                    label="A-B 循环"
+                    value={settings.loop}
+                    toggle={loop}
+                  />
+                </div>
+                {settings.loop && (
+                  <div className="range">
+                    <label>
+                      A
+                      <select
+                        aria-label="循环起点"
+                        value={settings.start}
+                        onChange={(e) =>
+                          change({
+                            start: +e.target.value,
+                            end: Math.max(+e.target.value + 1, settings.end),
+                          })
+                        }
+                      >
+                        {bars.map((_, i) => (
+                          <option key={i} value={i}>
+                            {i + 1}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    至
+                    <label>
+                      B
+                      <select
+                        aria-label="循环终点"
+                        value={settings.end}
+                        onChange={(e) => change({ end: +e.target.value })}
+                      >
+                        {bars.map((_, i) =>
+                          i >= settings.start ? (
+                            <option key={i} value={i + 1}>
+                              {i + 1}
+                            </option>
+                          ) : null,
+                        )}
+                      </select>
+                    </label>
+                    小节
+                  </div>
+                )}
+                {raw.kind !== "旋律估计" && (
+                  <div className="setting">
+                    <BookOpen />
+                    简易扫弦
+                    <Switch
+                      label="简易扫弦"
+                      value={simple}
+                      toggle={() => {
+                        player.stop();
+                        simplify(!simple);
+                      }}
+                    />
+                  </div>
+                )}
+                {raw.kind === "参考校订" && (
+                  <div className="setting">
+                    <FileMusic />
+                    显示品位
+                    <Switch
+                      label="显示品位"
+                      value={numbers}
+                      toggle={() => numbered(!numbers)}
+                    />
+                  </div>
+                )}
+              </section>
               <button
-                className="icon"
-                title="重置设置"
-                aria-label="重置设置"
-                onClick={() => {
-                  player.stop();
-                  configure({ ...defaults, end: Math.min(2, bars.length) });
-                  simplify(false);
-                  numbered(true);
-                }}
+                className={`hint ${settings.loop ? "loop-hint" : ""}`}
+                onClick={() => show("help")}
               >
-                <RotateCcw />
+                <Lightbulb />
+                <div>
+                  <b>练习小贴士</b>
+                  <p>
+                    {chord
+                      ? shapes[chord][1].includes("T")
+                        ? "T 表示用拇指绕过琴颈按住低音弦。"
+                        : simple
+                          ? "先练每拍向下一扫，换和弦时右手别停。"
+                          : hit?.sweep
+                            ? "下扫从粗弦扫向细弦，上扫轻轻带过高音弦。"
+                            : "拇指负责 6、5、4 弦，食指、中指和无名指依次拨 3、2、1 弦。"
+                      : "六线谱从上到下是 1 到 6 弦。数字代表品位，0 表示空弦。"}
+                  </p>
+                </div>
               </button>
-            </header>
-            <div className="setting">
-              <Metronome />
-              节拍器
-              <Switch
-                label="节拍器"
-                value={settings.metronome}
-                toggle={() => change({ metronome: !settings.metronome })}
-              />
-            </div>
-            <div className="setting">
-              <Timer />
-              预备 4 拍
-              <Switch
-                label="预备拍"
-                value={settings.count}
-                toggle={() => change({ count: !settings.count })}
-              />
-            </div>
-            <div className="setting">
-              <Repeat2 />
-              A-B 循环
-              <Switch label="A-B 循环" value={settings.loop} toggle={loop} />
-            </div>
-            {settings.loop && (
-              <div className="range">
-                <label>
-                  A
-                  <select
-                    aria-label="循环起点"
-                    value={settings.start}
-                    onChange={(e) =>
-                      change({
-                        start: +e.target.value,
-                        end: Math.max(+e.target.value + 1, settings.end),
-                      })
+            </aside>
+          </main>
+          <footer>
+            <div className="frame">
+              <div className="progress">
+                <time>{clock((tick * 15) / bpm)}</time>
+                <Wave
+                  song={song}
+                  percent={(tick / length) * 100}
+                  seek={(p) => seek((p / 100) * length)}
+                />
+                <time>{clock((length * 15) / bpm)}</time>
+              </div>
+              <div className="transport">
+                <div className="left">
+                  <div className="mode">
+                    <Headphones />
+                    <select
+                      aria-label="播放音源"
+                      value={settings.mode}
+                      onChange={(e) => change({ mode: e.target.value as Mode })}
+                    >
+                      {modes.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                    <ChevronDown />
+                  </div>
+                  <span>
+                    第 <b>{index + 1}</b> / {bars.length} 小节
+                  </span>
+                  <div className="beats">
+                    {[0, 1, 2, 3].map((n) => (
+                      <i
+                        className={Math.floor(local / 4) === n ? "now" : ""}
+                        key={n}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="center">
+                  <button
+                    title="上一小节（←）"
+                    aria-label="上一小节"
+                    className="icon"
+                    disabled={!index}
+                    onClick={() => seek((index - 1) * 16)}
+                  >
+                    <SkipBack />
+                  </button>
+                  <button
+                    className="play"
+                    aria-label={playing ? "暂停" : "播放"}
+                    title="空格键 播放 / 暂停"
+                    onClick={toggle}
+                  >
+                    {countdown || (playing ? <Pause /> : <Play />)}
+                  </button>
+                  <button
+                    title="下一小节（→）"
+                    aria-label="下一小节"
+                    className="icon"
+                    disabled={index === bars.length - 1}
+                    onClick={() => seek((index + 1) * 16)}
+                  >
+                    <SkipForward />
+                  </button>
+                </div>
+                <div className="right">
+                  <div className="speed">
+                    <select
+                      aria-label="播放速度"
+                      value={settings.speed}
+                      onChange={(e) => change({ speed: +e.target.value })}
+                    >
+                      {[
+                        0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5,
+                      ].map((v) => (
+                        <option key={v} value={v}>
+                          {v === 1 ? "1.0" : v}×
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown />
+                  </div>
+                  <button
+                    aria-label="静音切换"
+                    className="icon"
+                    onClick={() =>
+                      change({ volume: settings.volume ? 0 : 0.8 })
                     }
                   >
-                    {bars.map((_, i) => (
-                      <option key={i} value={i}>
-                        {i + 1}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                至
-                <label>
-                  B
-                  <select
-                    aria-label="循环终点"
-                    value={settings.end}
-                    onChange={(e) => change({ end: +e.target.value })}
-                  >
-                    {bars.map((_, i) =>
-                      i >= settings.start ? (
-                        <option key={i} value={i + 1}>
-                          {i + 1}
-                        </option>
-                      ) : null,
-                    )}
-                  </select>
-                </label>
-                小节
-              </div>
-            )}
-            {raw.kind !== "旋律估计" && (
-              <div className="setting">
-                <BookOpen />
-                简易扫弦
-                <Switch
-                  label="简易扫弦"
-                  value={simple}
-                  toggle={() => {
-                    player.stop();
-                    simplify(!simple);
-                  }}
-                />
-              </div>
-            )}
-            {raw.kind === "参考校订" && (
-              <div className="setting">
-                <FileMusic />
-                显示品位
-                <Switch
-                  label="显示品位"
-                  value={numbers}
-                  toggle={() => numbered(!numbers)}
-                />
-              </div>
-            )}
-          </section>
-          <button
-            className={`hint ${settings.loop ? "loop-hint" : ""}`}
-            onClick={() => show("help")}
-          >
-            <Lightbulb />
-            <div>
-              <b>练习小贴士</b>
-              <p>
-                {chord
-                  ? shapes[chord][1].includes("T")
-                    ? "T 表示用拇指绕过琴颈按住低音弦。"
-                    : simple
-                      ? "先练每拍向下一扫，换和弦时右手别停。"
-                      : hit?.sweep
-                        ? "下扫从粗弦扫向细弦，上扫轻轻带过高音弦。"
-                        : "拇指负责 6、5、4 弦，食指、中指和无名指依次拨 3、2、1 弦。"
-                  : "六线谱从上到下是 1 到 6 弦。数字代表品位，0 表示空弦。"}
-              </p>
-            </div>
-          </button>
-        </aside>
-      </main>
-      <footer>
-        <div className="frame">
-          <div className="progress">
-            <time>{clock((tick * 15) / bpm)}</time>
-            <Wave
-              song={song}
-              percent={(tick / length) * 100}
-              seek={(p) => seek((p / 100) * length)}
-            />
-            <time>{clock((length * 15) / bpm)}</time>
-          </div>
-          <div className="transport">
-            <div className="left">
-              <div className="mode">
-                <Headphones />
-                <select
-                  aria-label="播放音源"
-                  value={settings.mode}
-                  onChange={(e) => change({ mode: e.target.value as Mode })}
-                >
-                  {modes.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-                <ChevronDown />
-              </div>
-              <span>
-                第 <b>{index + 1}</b> / {bars.length} 小节
-              </span>
-              <div className="beats">
-                {[0, 1, 2, 3].map((n) => (
-                  <i
-                    className={Math.floor(local / 4) === n ? "now" : ""}
-                    key={n}
+                    {settings.volume ? <Volume2 /> : <VolumeX />}
+                  </button>
+                  <input
+                    aria-label="音量"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step=".01"
+                    value={settings.volume}
+                    onChange={(e) => change({ volume: +e.target.value })}
                   />
-                ))}
+                </div>
               </div>
             </div>
-            <div className="center">
-              <button
-                title="上一小节（←）"
-                aria-label="上一小节"
-                className="icon"
-                disabled={!index}
-                onClick={() => seek((index - 1) * 16)}
-              >
-                <SkipBack />
-              </button>
-              <button
-                className="play"
-                aria-label={playing ? "暂停" : "播放"}
-                title="空格键 播放 / 暂停"
-                onClick={toggle}
-              >
-                {countdown || (playing ? <Pause /> : <Play />)}
-              </button>
-              <button
-                title="下一小节（→）"
-                aria-label="下一小节"
-                className="icon"
-                disabled={index === bars.length - 1}
-                onClick={() => seek((index + 1) * 16)}
-              >
-                <SkipForward />
-              </button>
-            </div>
-            <div className="right">
-              <div className="speed">
-                <select
-                  aria-label="播放速度"
-                  value={settings.speed}
-                  onChange={(e) => change({ speed: +e.target.value })}
-                >
-                  {[0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5].map(
-                    (v) => (
-                      <option key={v} value={v}>
-                        {v === 1 ? "1.0" : v}×
-                      </option>
-                    ),
-                  )}
-                </select>
-                <ChevronDown />
-              </div>
-              <button
-                aria-label="静音切换"
-                className="icon"
-                onClick={() => change({ volume: settings.volume ? 0 : 0.8 })}
-              >
-                {settings.volume ? <Volume2 /> : <VolumeX />}
-              </button>
-              <input
-                aria-label="音量"
-                type="range"
-                min="0"
-                max="1"
-                step=".01"
-                value={settings.volume}
-                onChange={(e) => change({ volume: +e.target.value })}
-              />
-            </div>
-          </div>
-        </div>
-      </footer>
+          </footer>
+        </>
+      )}
       {notice && <div role="status">{notice}</div>}
       {drag && (
         <div className="drag" onDragLeave={() => dragging(false)}>
@@ -844,46 +904,14 @@ function App() {
             titles[panel] + (panel === "edit" ? ` · 第 ${index + 1} 小节` : "")
           }
           onClose={() => setPanel(null)}
-          wide={panel === "library" || panel === "chords"}
+          wide={panel === "chords"}
         >
           {panel === "import" && (
             <Importer initial={incoming} done={(e) => void save(e)} />
           )}
-          {panel === "library" && (
-            <>
-              <p>点击曲目开始练习。导入的音频和乐谱保存在当前浏览器中。</p>
-              {entries.map((e) => (
-                <div key={e.song.id} className="entry">
-                  <button onClick={() => choose(e)}>
-                    <FileMusic />
-                    <span>
-                      <b>{e.song.title}</b>
-                      <small>
-                        {e.song.kind}
-                        {e.song.edited ? " · 已改" : ""}　{e.song.bpm} BPM　
-                        {e.song.bars.length} 小节
-                      </small>
-                    </span>
-                    {e === entry && <Check />}
-                  </button>
-                  {(e.song.edited || e.file) && (
-                    <button
-                      className="icon"
-                      aria-label={e.file ? "删除" : "恢复"}
-                      onClick={() => void remove(e)}
-                    >
-                      {e.file ? <Trash2 /> : <RotateCcw />}
-                    </button>
-                  )}
-                </div>
-              ))}
-              <button className="primary full" onClick={() => show("import")}>
-                <Plus />
-                导入音频
-              </button>
-            </>
+          {panel === "chords" && (
+            <Chords song={inCatalog ? selected.song : song} />
           )}
-          {panel === "chords" && <Chords song={song} />}
           {panel === "tuner" && <Tuner />}
           {panel === "edit" && (
             <Editor
@@ -892,7 +920,25 @@ function App() {
               save={(s) => void save({ ...entry, song: s }, true)}
             />
           )}
-          {panel === "help" && (
+          {panel === "help" && inCatalog && (
+            <>
+              <h4>在曲库选一份谱</h4>
+              <p>
+                同一首歌可能有不同版本。点左侧曲名预览已保存的内容，自动编配谱上的问号表示和弦需要核对。
+              </p>
+              <h4>查看和下载打印版</h4>
+              <p>
+                可翻页、缩放，或在完整六线谱与简易扫弦之间切换。「下载
+                PDF」保存整份 A4
+                文件；「打印」可选打印机和页码范围。缩放只影响预览。
+              </p>
+              <h4>回到练习</h4>
+              <p>
+                右上方的练习按钮打开正在预览的曲目。顶部「练习室」则返回之前的曲目和位置。
+              </p>
+            </>
+          )}
+          {panel === "help" && !inCatalog && (
             <>
               <h4>01　调音，再夹变调夹</h4>
               <p>
@@ -955,7 +1001,10 @@ function App() {
               {other && (
                 <Compare other={other} open={() => choose(other, tick)} />
               )}
-              <button className="primary full" onClick={() => show("library")}>
+              <button
+                className="primary full"
+                onClick={() => openCatalog(entry)}
+              >
                 打开曲库
               </button>
             </>
@@ -963,18 +1012,16 @@ function App() {
           {panel === "export" && (
             <>
               <p>
-                导出当前{simple ? "简易扫弦" : "练习"}版本。打印时选择 A4
-                纵向及「另存为 PDF」。MIDI 包含实际音高和节奏，不含原音与歌词。
+                在曲库预览当前{simple ? "简易扫弦" : "练习"}版本的 A4
+                分页，可直接下载 PDF 或打印。MIDI
+                包含实际音高和节奏，不含原音与歌词。
               </p>
               <button
                 className="primary full"
-                onClick={() => {
-                  setPanel(null);
-                  setTimeout(() => window.print(), 120);
-                }}
+                onClick={() => openCatalog(entry)}
               >
                 <Printer />
-                打印 / 保存为 PDF
+                预览、下载 PDF 或打印
               </button>
               <button className="soft full" onClick={() => midi(song)}>
                 <Download />

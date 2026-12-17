@@ -1,12 +1,59 @@
 // Build first. Optional arguments: HTML path and an additional user-supplied audio file.
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
+import { PDFDocument } from "pdf-lib";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { wav } from "./fixtures";
 
+async function upgrade(browser: Browser, legacy: string, next: string) {
+  const temp = await mkdtemp(join(tmpdir(), "guitar-upgrade-"));
+  const file = join(temp, "Guitar.html");
+  const context = await browser.newContext({ offline: true });
+  try {
+    await copyFile(legacy, file);
+    const page = await context.newPage();
+    await page.goto(pathToFileURL(file).href);
+    await page.getByLabel("校订", { exact: true }).click();
+    await page.locator('input[name="bpm"]').fill("88");
+    await page.getByText("保存校订", { exact: true }).click();
+    await page.getByText("已保存校订", { exact: true }).waitFor();
+    await page.getByText("导入音频", { exact: true }).click();
+    await page
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "旧版练习.wav",
+        buffer: wav(),
+        mimeType: "audio/wav",
+      });
+    await page.getByText("生成吉他谱", { exact: true }).click();
+    await page.getByText(/已存入本机曲库/).waitFor();
+    await page.close();
+    await copyFile(next, file);
+    const updated = await context.newPage();
+    await updated.goto(pathToFileURL(file).href);
+    await updated.getByText("88 BPM", { exact: true }).waitFor();
+    await updated.getByText("我的曲库", { exact: true }).click();
+    await updated.getByText("旧版练习", { exact: true }).click();
+    await updated.getByText("开始练习", { exact: true }).click();
+    await updated.getByLabel("播放音源").selectOption("原音");
+    await updated.getByLabel("播放", { exact: true }).click();
+    await updated.getByText("0:01", { exact: true }).waitFor();
+    console.log("同路径升级后，旧版校订、导入谱和原音播放通过");
+  } finally {
+    await context.close();
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
 async function verify() {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
+    const file = process.argv[2] ?? "build/Guitar.html";
+    if (process.env.LEGACY_FILE)
+      await upgrade(browser, process.env.LEGACY_FILE, file);
     const page = await browser.newPage({
       viewport: { width: 1366, height: 768 },
       offline: true,
@@ -17,6 +64,10 @@ async function verify() {
       if (/^https?:/.test(r.url())) errors.push(r.url());
     });
     await page.addInitScript(() => {
+      window.addEventListener(
+        "beforeprint",
+        () => (document.body.dataset.printed = "yes"),
+      );
       // Measure rendered PCM downstream of the guitar compressor.
       const connect = AudioNode.prototype.connect;
       AudioNode.prototype.connect = function (
@@ -49,7 +100,7 @@ async function verify() {
     const toggle = (name: string) =>
       page.getByRole("switch", { name, exact: true }).click();
     const label = (name: string) => page.getByLabel(name, { exact: true });
-    await page.goto(pathToFileURL(process.argv[2] ?? "build/Guitar.html").href);
+    await page.goto(pathToFileURL(file).href);
     await page.waitForSelector(".play");
     const personal = (await page.locator("h1").innerText()) === "故乡";
     if (personal) {
@@ -119,13 +170,56 @@ async function verify() {
       );
       await button("暂停").click();
     }
-    if (process.env.PRINT_FILE)
-      await page.pdf({ path: process.env.PRINT_FILE, preferCSSPageSize: true });
+    async function checkPDF(name: string) {
+      const pages = await page.locator(".sheet").count();
+      assert.ok(pages > 0);
+      const [d] = await Promise.all([
+        page.waitForEvent("download"),
+        button("下载 PDF").click(),
+      ]);
+      assert.match(d.suggestedFilename(), /\.pdf$/);
+      const bytes = await readFile(await d.path());
+      assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+      const doc = await PDFDocument.load(bytes);
+      assert.equal(doc.getPageCount(), pages);
+      for (const p of doc.getPages()) {
+        assert.ok(Math.abs(p.getWidth() - 595.28) < 1);
+        assert.ok(Math.abs(p.getHeight() - 841.89) < 1);
+      }
+      if (process.env.PDF_DIR)
+        await d.saveAs(join(process.env.PDF_DIR, name + ".pdf"));
+      const print = await page.pdf({
+        path: process.env.PDF_DIR
+          ? join(process.env.PDF_DIR, name + "-print.pdf")
+          : undefined,
+        preferCSSPageSize: true,
+      });
+      assert.equal((await PDFDocument.load(print)).getPageCount(), pages);
+      console.log(d.suggestedFilename(), pages, "页，下载与打印分页一致");
+    }
+    const previous = await label("播放进度").inputValue();
+    await button("我的曲库").click();
+    await page.waitForSelector(".catalog");
+    assert.equal(await page.locator("dialog,footer").count(), 0);
+    await button("下一页").click();
+    await label("预览尺寸").selectOption("fit");
+    assert.equal(await label("预览页码").inputValue(), "2");
+    await checkPDF("built-in");
+    await button("练习室").click();
+    assert.equal(await label("播放进度").inputValue(), previous);
     await button("导出").click();
     const download = page.waitForEvent("download");
     await button("导出 MIDI").click();
     assert.match((await download).suggestedFilename(), /\.mid$/);
-    await button("关闭").click();
+    await button("预览、下载 PDF 或打印").click();
+    if (personal) {
+      await page.locator(".track-info").filter({ hasText: "自动编配" }).click();
+      await checkPDF("auto");
+      await label("搜索曲库").fill("山间");
+      assert.equal(await page.locator(".track").count(), 1);
+      await checkPDF("lesson");
+    }
+    await button("练习室").click();
     async function submit() {
       await button("生成吉他谱").click();
       await page
@@ -145,13 +239,11 @@ async function verify() {
     for (const single of [false, true]) {
       await button("导入音频").click();
       if (single) await button("单音旋律").click();
-      await page
-        .locator("input[type=file]")
-        .setInputFiles({
-          name: single ? "独奏.wav" : "独立和声.wav",
-          buffer: wav(single),
-          mimeType: "audio/wav",
-        });
+      await page.locator("input[type=file]").setInputFiles({
+        name: single ? "独奏.wav" : "独立和声.wav",
+        buffer: wav(single),
+        mimeType: "audio/wav",
+      });
       await submit();
       assert.equal(await page.locator(".measure").count(), single ? 2 : 4);
     }
@@ -165,8 +257,22 @@ async function verify() {
     );
     await page.reload();
     await button("我的曲库").click();
-    await page.locator(".entry button").filter({ hasText: "独奏" }).click();
+    await button("已导入").click();
+    await page.locator(".track-info").filter({ hasText: "独立和声" }).click();
+    await checkPDF("import");
+    await button("已校订").click();
+    await page.locator(".track-info").filter({ hasText: "独奏" }).click();
+    await page.reload();
+    await page.locator(".chosen").filter({ hasText: "独奏" }).waitFor();
+    await checkPDF("edited");
+    await button("开始练习").click();
     assert.ok((await page.locator(".single b").innerText()).includes("2 品"));
+    // A real window.print() holds the print session open in headless Chrome.
+    // Verify that button only after the print-to-PDF checks have completed.
+    await button("我的曲库").click();
+    await page.evaluate(() => delete document.body.dataset.printed);
+    await button("打印").click();
+    await page.locator('body[data-printed="yes"]').waitFor();
     assert.deepEqual(errors, []);
     console.log("离线播放、循环回跳、导出、导入、校订持久化通过");
   } finally {

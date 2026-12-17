@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analyze, pitch, rate } from "./analyze";
 import { example } from "./fixtures";
-import { arrange, hz, root, shapes, sounded, tuning } from "./music";
+import { arrange, hz, lesson, root, shapes, sounded, tuning } from "./music";
+import { paginate } from "./pages";
 
 test("estimates independent 96 BPM chords without supplied metadata", () => {
   const song = analyze(example());
@@ -75,5 +76,32 @@ test("voicings and generated patterns never sound a muted string", () => {
         for (const [s, f] of picks) assert.equal(String(f), frets[6 - s]);
       }
     }
+  }
+});
+test("A4 pagination keeps full measures and section labels together, including odd lengths", () => {
+  for (const size of [1, 5, 16, 92, 111, 825]) {
+    const bars = Array.from({ length: size }, (_, i) => ({
+      ...lesson.bars[i % 16],
+      voice: i % 3 === 0 ? [{ at: 0, n: "1", word: "唱", low: false }] : [],
+    }));
+    const sections = Array.from(
+      { length: Math.ceil(size / 13) },
+      (_, i): [number, string] => [i * 13, `段${i}`],
+    );
+    const pages = paginate({ ...lesson, bars, sections });
+    let cursor = 0;
+    for (const rows of pages) {
+      assert.ok(rows.length > 0);
+      let last = 0;
+      for (const row of rows) {
+        assert.equal(row.start, cursor);
+        if (cursor % 13 === 0) assert.equal(row.label, `段${cursor / 13}`);
+        assert.ok(row.top - (row.label ? 42 : 0) >= last);
+        last = row.top + row.height;
+        assert.ok(last < 1494);
+        cursor += row.count;
+      }
+    }
+    assert.equal(cursor, size);
   }
 });
