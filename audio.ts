@@ -1,4 +1,4 @@
-import { chordAt, hz, sounded, tuning, type Song } from "./music";
+import { chordAt, hz, sounded, sweepDelay, tuning, type Song } from "./music";
 
 let context: AudioContext;
 let master: GainNode;
@@ -269,7 +269,7 @@ export class Player {
       const hit = bar.notes.find((n) => n.at === local);
       if (!hit) continue;
       sounded(hit, chordAt(bar, local)).forEach(([str, f], i) => {
-        const atString = at + (hit.sweep ? i * 0.011 : 0);
+        const atString = at + (hit.sweep ? i * sweepDelay : 0);
         const old = this.strings.get(str);
         if (old) fade(old, atString);
         const gain = (hit.sweep ? 0.42 : 0.8) * (local % 4 === 0 ? 1 : 0.86);

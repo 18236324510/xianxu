@@ -45,7 +45,10 @@ export function paginate(song: Song) {
 }
 
 export function version(song: Song) {
-  return song.kind + (song.edited ? " · 已校订" : "");
+  const legacy = song.kind === "自动编配" && !song.rhythmVersion;
+  return (
+    song.kind + (legacy ? " · 旧版" : "") + (song.edited ? " · 已校订" : "")
+  );
 }
 function shorten(text: string, n: number) {
   const chars = Array.from(text);
@@ -62,10 +65,19 @@ export const Pages = memo(function Pages({
   simple: boolean;
   numbers: boolean;
 }) {
-  const label = version(song) + (simple ? " · 简易扫弦" : "");
+  const marks = !numbers && !simple && song.kind !== "旋律估计";
+  const label =
+    version(song) +
+    (simple
+      ? " · 简易扫弦"
+      : song.kind === "旋律估计"
+        ? ""
+        : marks
+          ? "　·　谱上 × 按图拨弦，图上 × 不弹"
+          : " · 全品位");
   const sub =
     song.kind === "自动编配"
-      ? "? 表示和弦待核对"
+      ? "? 表示建议核对 · 弹法为估计"
       : song.kind === "旋律估计"
         ? "单音旋律估计"
         : "标准调弦  E A D G B E";
@@ -109,7 +121,7 @@ export const Pages = memo(function Pages({
         ) : (
           <g>
             <text x={70} y={68} fontWeight="700" fontSize="23">
-              {shorten(title, 22)}
+              {shorten(title, marks ? 15 : 22)}
             </text>
             <text x={1050} y={68} textAnchor="end">
               {label}

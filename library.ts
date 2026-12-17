@@ -1,9 +1,19 @@
-import { chordAt, sounded, tuning, type Song } from "./music";
+import {
+  chordAt,
+  lesson,
+  sounded,
+  sweepDelay,
+  tuning,
+  type Song,
+} from "./music";
 
 export const embedded: Song[] = JSON.parse(
   document.getElementById("library")!.textContent!,
 );
 export type Entry = { song: Song; file?: Blob };
+export const originals: Entry[] = [...embedded, lesson].map((song) => ({
+  song,
+}));
 let included: string;
 export function recording(entry: Entry) {
   if (entry.file) return URL.createObjectURL(entry.file);
@@ -48,6 +58,7 @@ function delta(n: number) {
 }
 export function midi(song: Song) {
   const micros = Math.round(6e7 / song.bpm);
+  const stagger = (sweepDelay * 480 * song.bpm) / 60;
   const data = [
     0,
     255,
@@ -68,7 +79,12 @@ export function midi(song: Song) {
       sounded(hit, chordAt(bar, hit.at)).forEach(([s, f], k) => {
         const note = tuning[6 - s] + f + song.capo;
         events.push(
-          [(i * 16 + hit.at) * 120 + (hit.sweep ? k * 5 : 0), 144, note, 95],
+          [
+            (i * 16 + hit.at) * 120 + (hit.sweep ? Math.round(k * stagger) : 0),
+            144,
+            note,
+            95,
+          ],
           [(i * 16 + end) * 120, 128, note, 0],
         );
       });

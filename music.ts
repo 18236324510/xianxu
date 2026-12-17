@@ -1,6 +1,7 @@
 // One tick is a sixteenth. Guitar strings are numbered high to low, frets relative to capo.
 export type Pick = [string: number, fret: number];
 export type Hit = { at: number; picks: Pick[]; sweep?: number };
+export const sweepDelay = 0.011;
 export type Change = [tick: number, chord: string];
 export type Bar = {
   changes: Change[];
@@ -21,6 +22,7 @@ export type Song = {
   peaks?: number[];
   recording?: string;
   edited?: boolean;
+  rhythmVersion?: number;
 };
 export const tuning = [40, 45, 50, 55, 59, 64];
 export const names = "C Db D Eb E F Gb G Ab A Bb B".split(" ");
@@ -49,6 +51,19 @@ export const shapes: Record<string, [string, string]> = {
   "D/F#": ["2x0232", "T00132"],
   Dsus4: ["xx0233", "000134"],
   Dsus2: ["xx0230", "000130"],
+  Asus4: ["x02230", "001230"],
+  Asus2: ["x02200", "001200"],
+  Esus4: ["022200", "012300"],
+  "G/B": ["x20003", "010004"],
+  "G/D": ["xx0003", "000004"],
+  "A/E": ["002220", "001230"],
+  "Am/E": ["002210", "002310"],
+  "F/C": ["x33211", "034211"],
+  "C/G": ["332010", "342010"],
+  Am7: ["x02010", "002010"],
+  Em7: ["020000", "020000"],
+  Dm7: ["xx0211", "000211"],
+  Gmaj7: ["320002", "320001"],
   G7: ["320001", "320001"],
   A7: ["x02020", "002030"],
   D7: ["xx0212", "000213"],
@@ -70,6 +85,18 @@ export const shapes: Record<string, [string, string]> = {
 };
 export function chordAt(bar: Bar, t: number) {
   return bar.changes.filter(([at]) => at <= t).at(-1)?.[1] ?? "";
+}
+// Compare resolved frets on the very same string, never pitch classes.
+// A muted/missing string has no known chord fret and cannot replace a number.
+export function tabMark(
+  chord: string,
+  s: number,
+  fret: number,
+  numbers: boolean,
+) {
+  return !numbers && shapes[chord]?.[0]?.[6 - s] === String(fret)
+    ? "×"
+    : String(fret);
 }
 export function sounded(hit: Hit, chord: string): Pick[] {
   const frets = shapes[chord]?.[0] ?? "xxxxxx";

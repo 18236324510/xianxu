@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { AudioLines, FileMusic, Mic, Upload, Volume2, X } from "lucide-react";
-import { pitch, rate, type Options } from "./analyze";
+import { pitch, type Options } from "./analyze";
+import { decode } from "./decode";
 import { audition, sound, standard } from "./audio";
 import {
   arrange,
+  chordAt,
   hz,
   pitchName,
   shapes,
@@ -57,14 +59,16 @@ export function Dialog({
 
 export function Importer({
   initial,
+  again,
   done,
 }: {
   initial?: File;
+  again?: Song;
   done: (e: Entry) => void;
 }) {
   const [file, setFile] = useState(initial),
     [progress, setProgress] = useState(-1);
-  const [melody, setMelody] = useState(false),
+  const [melody, setMelody] = useState(again?.kind === "旋律估计"),
     [error, setError] = useState("");
   const worker = useRef<Worker | null>(null),
     cancelled = useRef(false);
@@ -89,19 +93,8 @@ export function Importer({
     for (const k of ["bpm", "offset", "capo"] as const)
       if (data.get(k)) options[k] = Number(data.get(k));
     try {
-      if (file.size > 100 * 1024 * 1024)
-        return fail("文件超过 100 MB，请先裁剪要练的部分。");
-      const offline = new OfflineAudioContext(1, 1, rate);
-      const decoded = await offline.decodeAudioData(await file.arrayBuffer());
+      const { pcm, side } = await decode(file, melody);
       if (cancelled.current) return;
-      if (decoded.duration > 900)
-        return fail("单次最多分析 15 分钟，请分段导入。");
-      const pcm = new Float32Array(decoded.length);
-      for (let c = 0; c < decoded.numberOfChannels; c++) {
-        const channel = decoded.getChannelData(c);
-        for (let i = 0; i < pcm.length; i++)
-          pcm[i] += channel[i] / decoded.numberOfChannels;
-      }
       const url = URL.createObjectURL(
         new Blob([document.getElementById("worker")!.textContent!], {
           type: "text/javascript",
@@ -117,16 +110,26 @@ export function Importer({
         done({
           song: {
             ...data.song,
-            title: file.name.replace(/\.[^.]+$/, ""),
+            title: again
+              ? `${again.title.replace(/ · 重析$/, "")} · 重析`
+              : file.name.replace(/\.[^.]+$/, ""),
             id: crypto.randomUUID(),
             recording: "local",
           },
           file,
         });
       };
-      w.postMessage({ pcm, options }, [pcm.buffer]);
-    } catch {
-      fail("无法解码此音频，请换用新版 Chrome / Edge，或转为 WAV、MP3 再试。");
+      w.postMessage(
+        { pcm, side, options },
+        side ? [pcm.buffer, side.buffer] : [pcm.buffer],
+      );
+    } catch (e) {
+      if (!cancelled.current)
+        fail(
+          e instanceof Error && !(e instanceof DOMException)
+            ? e.message
+            : "无法解码此音频，请换用新版 Chrome / Edge，或转为 WAV、MP3 再试。",
+        );
     }
   }
   return (
@@ -137,27 +140,34 @@ export function Importer({
       }}
     >
       <fieldset disabled={progress >= 0}>
-        <label
-          className="drop"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (progress < 0) setFile(e.dataTransfer.files[0]);
-          }}
-        >
-          <input
-            type="file"
-            hidden
-            accept="audio/*,.m4a,.wav,.mp3,.flac"
-            onChange={(e) => setFile(e.target.files?.[0])}
-          />
-          {file ? <FileMusic /> : <Upload />}
-          <b>{file?.name ?? "拖入音频，或点击选择文件"}</b>
-          <small>
-            {file ? "点击可更换文件" : "MP3、WAV、M4A、FLAC · 最长 15 分钟"}
-          </small>
-        </label>
+        {again ? (
+          <p>
+            根据「{again.title}
+            」的本机录音另存一份新谱。原谱和个人校订都会保留，不会用于推断新谱。
+          </p>
+        ) : (
+          <label
+            className="drop"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (progress < 0) setFile(e.dataTransfer.files[0]);
+            }}
+          >
+            <input
+              type="file"
+              hidden
+              accept="audio/*,.m4a,.wav,.mp3,.flac"
+              onChange={(e) => setFile(e.target.files?.[0])}
+            />
+            {file ? <FileMusic /> : <Upload />}
+            <b>{file?.name ?? "拖入音频，或点击选择文件"}</b>
+            <small>
+              {file ? "点击可更换文件" : "MP3、WAV、M4A、FLAC · 最长 15 分钟"}
+            </small>
+          </label>
+        )}
         <div className="tabs">
           <button
             type="button"
@@ -177,7 +187,7 @@ export function Importer({
         <p>
           {melody
             ? "适合干净的独奏，检测基频并按十六分音符量化到弦、品；不适合人声混音或同时弹多根弦。"
-            : "适合弹唱和整曲。估计节拍、调性和半小节和弦，另配入门分解节奏。不是原吉他的逐音还原，? 表示建议核对。"}
+            : "适合弹唱和整曲。按录音估计和弦、低音与十六分起音，编配扫弦、分解和双音。混音不能逐音还原，? 表示建议核对。"}
         </p>
         <div className="fields">
           <label>
@@ -218,7 +228,9 @@ export function Importer({
         <button className="primary full" disabled={!file}>
           <AudioLines />
           {progress < 0
-            ? "生成吉他谱"
+            ? again
+              ? "生成并另存新谱"
+              : "生成吉他谱"
             : progress === 0
               ? "正在解码…"
               : `正在分析 ${progress}%`}
@@ -342,7 +354,10 @@ export function Chords({ song }: { song: Song }) {
           <h2>{ch}</h2>
           <p>
             {shapes[ch][0]} · 从粗到细
-            <br />× 不弹，○ 空弦
+            <br />
+            图上 × 不弹，○ 空弦
+            <br />
+            谱上 × 按图拨弦
             <br />1 食指 · 2 中指 · 3 无名指
             <br />4 小指 · T 拇指
           </p>
@@ -396,11 +411,13 @@ export function Editor({
   const current = notes.find((n) => n.at === cell);
   const [str, setStr] = useState(1),
     [fret, setFret] = useState(0);
-  function replace(picks: Pick[]) {
+  const chord = chordAt({ changes, notes }, cell);
+  function replace(picks: Pick[], sweep?: number) {
+    setError("");
     setNotes(
       [
         ...notes.filter((n) => n.at !== cell),
-        ...(picks.length ? [{ at: cell, picks }] : []),
+        ...(picks.length || sweep ? [{ at: cell, picks, sweep }] : []),
       ].sort((a, b) => a.at - b.at),
     );
   }
@@ -481,30 +498,32 @@ export function Editor({
       <p>更改变调夹会移调，原音不变。起拍和速度用于对齐原音。</p>
       {song.kind !== "旋律估计" && (
         <>
-          {(changes.length ? changes : ([[0, ""]] as Change[])).map(
-            ([at, ch], i) => (
-              <label key={at}>
-                第 {at / 4 + 1} 拍和弦
-                <select
-                  value={ch}
-                  onChange={(e) =>
-                    setChanges(
-                      changes.length
-                        ? changes.map((v, j) =>
-                            i === j ? [at, e.target.value] : v,
-                          )
-                        : [[0, e.target.value]],
-                    )
-                  }
-                >
-                  {!ch && <option value="">未识别</option>}
-                  {Object.keys(shapes).map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </label>
-            ),
-          )}
+          <div className="fields">
+            {[0, 4, 8, 12].map((at) => {
+              const ch = changes.find(([t]) => t === at)?.[1] ?? "";
+              return (
+                <label key={at}>
+                  第 {at / 4 + 1} 拍和弦
+                  <select
+                    value={ch}
+                    disabled={!changes.length && at !== 0}
+                    onChange={(e) => {
+                      const next: Change[] = changes.filter(([t]) => t !== at);
+                      if (e.target.value) next.push([at, e.target.value]);
+                      setChanges(next.sort((a, b) => a[0] - b[0]));
+                    }}
+                  >
+                    {(at > 0 || !ch) && (
+                      <option value="">{at ? "沿用" : "未识别"}</option>
+                    )}
+                    {Object.keys(shapes).map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+          </div>
           <div className="tabs">
             <button
               type="button"
@@ -584,6 +603,36 @@ export function Editor({
               清空
             </button>
           </div>
+          {song.kind !== "旋律估计" && (
+            <div className="chips">
+              <button
+                type="button"
+                disabled={
+                  !current?.picks.length ||
+                  current.picks.some(([s]) => s === str)
+                }
+                onClick={() =>
+                  replace([...(current?.picks ?? []), [str, fret]])
+                }
+              >
+                叠加此弦
+              </button>
+              <button
+                type="button"
+                disabled={!chord}
+                onClick={() => replace([], 6 - shapes[chord][0].search(/\d/))}
+              >
+                ↓ 下扫
+              </button>
+              <button
+                type="button"
+                disabled={!chord}
+                onClick={() => replace([], -3)}
+              >
+                ↑ 回扫
+              </button>
+            </div>
+          )}
         </>
       )}
       {error && <p role="alert">{error}</p>}

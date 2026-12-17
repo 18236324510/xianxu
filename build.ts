@@ -4,7 +4,6 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
-import { analyze, rate } from "./analyze";
 import type { Song } from "./music";
 
 const source = dirname(fileURLToPath(import.meta.url));
@@ -61,15 +60,39 @@ const notices = [
   )
   .join("\n\n");
 let recording = "";
-if (audio && score) {
+async function analyzeRecording(file: string): Promise<Song> {
+  // Run the same engine on the original audio, in a clean offline context.
+  // This process never receives a path to a reference score.
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({ offline: true });
+    await page.setContent('<input type="file">');
+    await page.locator("input").setInputFiles(file);
+    const script = buildSync({
+      stdin: {
+        resolveDir: source,
+        contents: `import { decode } from "./decode"; import { analyze } from "./analyze";
+          window.transcribe = async () => {
+            const {pcm, side} = await decode(document.querySelector("input").files[0]);
+            return analyze(pcm, {}, undefined, side);
+          };`,
+      },
+      bundle: true,
+      write: false,
+    });
+    await page.addScriptTag({ content: script.outputFiles[0].text });
+    return await page.evaluate("window.transcribe()");
+  } finally {
+    await browser.close();
+  }
+}
+async function personal(audio: string, score: string) {
   const run = (...args: string[]) =>
     execFileSync("ffmpeg", ["-v", "error", "-i", audio, ...args, "pipe:1"], {
       maxBuffer: 50e6,
     });
-  const data = run("-ac", "1", "-ar", String(rate), "-f", "f32le");
-  const auto = analyze(
-    new Float32Array(data.buffer, data.byteOffset, data.length / 4),
-  );
+  const auto = await analyzeRecording(audio);
   recording = run("-b:a", "192k", "-f", "mp3").toString("base64");
   const bars = JSON.parse(readFileSync(score, "utf8"));
   if (bars.length !== 92) throw Error("参考谱须为本次对照的 92 小节");
@@ -95,10 +118,11 @@ if (audio && score) {
         [84, "尾奏"],
       ],
     },
-    { ...auto, title: "故乡", id: "estimate", recording: "included" },
+    { ...auto, title: "故乡", id: "estimate-v2", recording: "included" },
   );
 }
 async function build() {
+  if (audio && score) await personal(audio, score);
   // fontkit needs raw TrueType tables when subsetting the CJK glyphs for a PDF.
   const { decompress } = resolveModule("wawoff2");
   const woff = readFileSync(

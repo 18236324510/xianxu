@@ -1,6 +1,4 @@
-import FFT from "fft.js";
 import {
-  arrange,
   names,
   tuning,
   type Song,
@@ -8,10 +6,9 @@ import {
   type Pick,
   type Change,
 } from "./music";
-
-export const rate = 11025;
-const hop = 220;
-const fps = rate / hop;
+import { rate, hop, fps, spectrum } from "./spectrum";
+import { accompaniment } from "./rhythm";
+export { rate };
 const zeros = (n: number) => Array<number>(n).fill(0);
 const maxIndex = (v: number[]) =>
   v.reduce((best, x, i) => (x > v[best] ? i : best), 0);
@@ -23,23 +20,6 @@ export type Options = {
 };
 
 // Separate short attack and long spectral windows, centered on the same hop.
-function spectrum(size: number, width: number) {
-  const fft = new FFT(size);
-  const window = zeros(width).map(
-    (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / width),
-  );
-  const samples = zeros(size),
-    out = fft.createComplexArray(),
-    mag = zeros(size / 2);
-  return (pcm: Float32Array, center: number) => {
-    for (let i = 0; i < width; i++)
-      samples[i] = (pcm[center + i - width / 2] ?? 0) * window[i];
-    fft.realTransform(out, samples);
-    for (let i = 0; i < mag.length; i++)
-      mag[i] = Math.sqrt(out[i * 2] ** 2 + out[i * 2 + 1] ** 2);
-    return mag;
-  };
-}
 function features(pcm: Float32Array, progress: (p: number) => void) {
   const short = spectrum(512, 512),
     long = spectrum(4096, 2048);
@@ -241,11 +221,6 @@ function harmony(frames: Frames, offset: number, beat: number, count: number) {
   return {
     chords,
     key: names[key],
-    weak: blocks.map(({ sum }, i) => {
-      const v = scores[i].slice().sort((a, b) => b - a);
-      return sum < (global.sum / blocks.length) * 0.05 || v[0] - v[1] < 0.06;
-    }),
-    silent: blocks.map(({ sum }) => sum < (global.sum / blocks.length) * 0.025),
   };
 }
 function shape(c: number, capo: number) {
@@ -322,6 +297,7 @@ export function analyze(
   pcm: Float32Array,
   options: Options = {},
   progress: (p: number) => void = () => {},
+  side?: Float32Array,
 ) {
   if (pcm.length < rate * 1.5)
     throw Error("音频过短，请导入至少 1.5 秒的演奏。");
@@ -338,7 +314,7 @@ export function analyze(
   progress(82);
   const beat = 60 / bpm,
     count = Math.max(1, Math.ceil((duration - offset - 0.08) / (4 * beat)));
-  const { key, chords, weak, silent } = harmony(frames, offset, beat, count);
+  const { key, chords } = harmony(frames, offset, beat, count);
   const capo =
     options.capo ??
     (options.melody
@@ -361,19 +337,13 @@ export function analyze(
         ));
   const bars: Bar[] = options.melody
     ? melodyBars(pcm, frames, count, offset, beat, capo)
-    : Array.from({ length: count }, (_, i) => {
-        const a = 2 * i,
-          b = a + 1,
-          changes: Change[] = [];
-        if (!silent[a]) changes.push([0, shape(chords[a], capo)]);
-        if (!silent[b] && (silent[a] || chords[a] !== chords[b]))
-          changes.push([8, shape(chords[b], capo)]);
-        const notes = arrange(changes).filter(
-          (n) =>
-            !silent[n.at < 8 ? a : b] &&
-            offset + (i * 4 + n.at / 4) * beat < duration,
-        );
-        return { changes, notes, uncertain: weak[a] || weak[b] };
+    : accompaniment(pcm, side, {
+        offset,
+        beat,
+        capo,
+        key: (names.indexOf(key) + 12 - capo) % 12,
+        prior: chords.map((c) => shape(c, capo)),
+        progress,
       });
   const peaks = zeros(512).map((_, i) => {
     const step = pcm.length / 512;
@@ -382,14 +352,26 @@ export function analyze(
       max = Math.max(max, Math.abs(pcm[j]));
     return Math.round((100 * max) / peak);
   });
-  const sections: Change[] = Array.from(
-    { length: Math.ceil(count / 16) },
-    (_, i) => [i * 16, `第 ${i + 1} 段`],
+  const sections: Change[] = [];
+  const style = bars.map((b) =>
+    b.notes.filter((h) => h.sweep).length > b.notes.length / 2
+      ? "扫弦"
+      : "分解",
   );
+  let current = style[0];
+  for (let i = 0; i < bars.length; i++) {
+    const changed = style[i] !== current && style[i + 1] === style[i];
+    if (i === 0 || changed || i - sections.at(-1)![0] >= 16) {
+      if (changed) current = style[i];
+      const n = sections.length + 1;
+      sections.push([i, options.melody ? `第 ${n} 段` : `${n} · ${current}`]);
+    }
+  }
   const song: Song = {
     id: "",
     title: "",
     kind: options.melody ? "旋律估计" : "自动编配",
+    rhythmVersion: options.melody ? undefined : 2,
     bpm,
     capo,
     offset,

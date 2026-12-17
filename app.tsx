@@ -43,45 +43,56 @@ import {
   practiceVersion,
   chordAt,
   clock,
-  lesson,
+  root,
   shapes,
   sounded,
   type Song,
 } from "./music";
-import { embedded, library, recording, midi, type Entry } from "./library";
+import {
+  embedded,
+  originals,
+  library,
+  recording,
+  midi,
+  type Entry,
+} from "./library";
 import { Diagram, Score } from "./score";
 import { Landscape } from "./landscape";
 import { Chords, Dialog, Editor, Importer, Tuner } from "./tools";
 import { Catalog } from "./catalog";
 
-const originals: Entry[] = [...embedded, lesson].map((song) => ({ song }));
 const Cover = memo(Landscape);
 function Compare({ other, open }: { other: Entry; open: () => void }) {
   const [reference, auto] = embedded;
-  const sameRoot = (chord: string) => chord.replace(/maj7|sus[24]|5|\/.*/g, "");
   let exact = 0,
-    reduced = 0;
-  const different = new Set<number>();
+    sameRoot = 0,
+    matched = 0,
+    expected = 0,
+    generated = 0;
   reference.bars.forEach((b, i) => {
-    for (const at of [0, 8]) {
+    for (const at of [0, 4, 8, 12]) {
       const a = chordAt(b, at),
         c = auto.bars[i] ? chordAt(auto.bars[i], at) : "";
       if (a === c) exact++;
-      if (sameRoot(a) === sameRoot(c)) reduced++;
-      else different.add(i + 1);
+      if (root(a) === root(c)) sameRoot++;
     }
+    const times = new Set(auto.bars[i]?.notes.map((h) => h.at));
+    generated += times.size;
+    expected += b.notes.length;
+    matched += b.notes.filter((h) => times.has(h.at)).length;
   });
   return (
     <div className="compare">
       <h4>原始两版对照 · 不含个人校订</h4>
       <p>
         录音自动估计 {auto.bpm} BPM、夹 {auto.capo} 品，共 {auto.bars.length}{" "}
-        小节（含尾音）；参考谱标记 71 BPM、夹 3 品，共 92 小节。
+        小节；参考谱标记 71 BPM、夹 3 品，共 92 小节。
       </p>
       <p>
-        在参考谱的每小节第 1、3 拍，共 184 个位置：和弦名完全一致 {exact}{" "}
-        个；只比根音和大小类别（省略挂留、转位等）一致 {reduced} 个。不同处在第{" "}
-        {[...different].join("、")} 小节。此对照不衡量旋律和节奏的准确率。
+        按参考谱逐拍对照，{reference.bars.length * 4} 拍中有 {exact}{" "}
+        拍和弦名相同、{sameRoot} 拍根音相同。按十六分格比较起音，参考谱{" "}
+        {expected} 处，自动谱 {generated} 处，重合 {matched}{" "}
+        处。相同位置不代表弹法、音高也相同。
       </p>
       <button className="soft full" onClick={open}>
         在这里切换到{other.song.kind}版 <ArrowRight />
@@ -91,6 +102,7 @@ function Compare({ other, open }: { other: Entry; open: () => void }) {
 }
 const titles = {
   import: "导入音频",
+  reanalyze: "重新分析录音",
   chords: "和弦库",
   tuner: "标准调音",
   help: "新手指南",
@@ -219,7 +231,7 @@ function App() {
   });
   const [settings, configure] = useState(initialSettings);
   const [simple, simplify] = useState(false),
-    [numbers, numbered] = useState(true),
+    [numbers, numbered] = useState(false),
     [columns, zoom] = useState(2);
   const [focus, focusScore] = useState(false);
   const [notice, notify] = useState(""),
@@ -229,7 +241,7 @@ function App() {
   const pendingTick = useRef(0);
   const raw = entry.song;
   const other =
-    raw.recording === "included"
+    raw.recording === "included" && embedded.some((s) => s.id === raw.id)
       ? entries.find((e) => e.song.recording === "included" && entry !== e)
       : null;
   const song = useMemo(() => practiceVersion(raw, simple), [raw, simple]);
@@ -246,7 +258,8 @@ function App() {
     bars[index + 1]?.changes[0]?.[1];
   const section = sections.filter(([at]) => at <= index).at(-1)!;
   const hit = bar.notes.filter((n) => n.at <= local).at(-1);
-  const currentPicks = hit ? sounded(hit, chord) : [];
+  const currentPicks =
+    hit && chordAt(bar, hit.at) === chord ? sounded(hit, chord) : [];
   const change = useCallback(
     (update: Partial<Settings>) => configure((s) => ({ ...s, ...update })),
     [],
@@ -416,7 +429,9 @@ function App() {
       !window.confirm(
         original
           ? "恢复内置版本，放弃所有校订？"
-          : "从本机删除这首曲子和音频？",
+          : e.file
+            ? "从本机删除这首曲子和音频？"
+            : "删除本机保存的这份旧版校订谱？此操作不可撤销。",
       )
     )
       return;
@@ -506,9 +521,20 @@ function App() {
           select={openCatalog}
           practice={practice}
           remove={remove}
+          reanalyze={() => {
+            const file = selected.file;
+            if (file)
+              show(
+                "reanalyze",
+                file instanceof File
+                  ? file
+                  : new File([file], selected.song.title, { type: file.type }),
+              );
+          }}
           notify={notify}
           initialSimple={simple}
-          numbers={selected === entry ? numbers : true}
+          numbers={numbers}
+          numbered={numbered}
         />
       ) : (
         <>
@@ -634,7 +660,7 @@ function App() {
                     />
                     <div className="legend">
                       <span>○ 空弦</span>
-                      <span>× 不弹</span>
+                      <span>图上 × 不弹</span>
                       <span>数字为指法</span>
                     </div>
                     <button className="next" onClick={() => show("chords")}>
@@ -682,7 +708,7 @@ function App() {
                       player.stop();
                       configure({ ...defaults, end: Math.min(2, bars.length) });
                       simplify(false);
-                      numbered(true);
+                      numbered(false);
                     }}
                   >
                     <RotateCcw />
@@ -785,12 +811,13 @@ function App() {
                     />
                   </div>
                 )}
-                {raw.kind === "参考校订" && (
+                {raw.kind !== "旋律估计" && !simple && (
                   <div className="setting">
                     <FileMusic />
-                    显示品位
+                    全品位
+                    {!numbers && <small>谱上 × 按图拨弦</small>}
                     <Switch
-                      label="显示品位"
+                      label="显示全部品位"
                       value={numbers}
                       toggle={() => numbered(!numbers)}
                     />
@@ -943,6 +970,13 @@ function App() {
           {panel === "import" && (
             <Importer initial={incoming} done={(e) => void save(e)} />
           )}
+          {panel === "reanalyze" && (
+            <Importer
+              initial={incoming}
+              again={selected.song}
+              done={(e) => void save(e)}
+            />
+          )}
           {panel === "chords" && (
             <Chords song={inCatalog ? selected.song : song} />
           )}
@@ -958,13 +992,15 @@ function App() {
             <>
               <h4>在曲库选一份谱</h4>
               <p>
-                同一首歌可能有不同版本。点左侧曲名预览已保存的内容，自动编配谱上的问号表示和弦需要核对。
+                点左侧曲名预览。选中已导入的曲目后，「重新分析」会使用本机原音另存新谱，不覆盖原谱和校订。问号表示和弦或节奏建议核对。
               </p>
               <h4>查看和下载打印版</h4>
               <p>
                 可翻页、缩放，或在完整六线谱与简易扫弦之间切换。「下载
                 PDF」保存整份 A4
-                文件；「打印」可选打印机和页码范围。缩放只影响预览。
+                文件；「打印」可选打印机和页码范围。缩放只影响预览。 六线谱上的
+                × 表示按当前和弦图拨响这根弦，图上的 ×
+                才是不弹。需要所有数字时，选择「全品位六线谱」。
               </p>
               <h4>回到练习</h4>
               <p>
@@ -985,13 +1021,15 @@ function App() {
               <p>
                 和弦图左粗右细，圆点 1 至 4 对应食指到小指。六线谱最上面是最细的
                 1 弦；线上的数字是品位，竖直对齐表示一起弹。×
-                在和弦图上是不弹，在六线谱上则按和弦拨响。↓ 下扫，↑ 回扫。
+                在和弦图上是不弹，在六线谱上则按和弦拨响（含空弦）。临时换品仍显示数字。打开「全品位」可查看全部数字。↓
+                下扫，↑ 回扫。
               </p>
               <h4>03　先练两小节</h4>
               <p>
                 点谱面定位，选择
                 0.5×，开启预备拍和循环。双横梁每拍四下，单横梁每拍两下。跟不上时先练简易扫弦，连续弹稳三遍再加速。
-                节拍器旁的滑杆同时调节节拍声和预备拍，0% 时保留倒数提示，不影响吉他和原音。
+                节拍器旁的滑杆同时调节节拍声和预备拍，0%
+                时保留倒数提示，不影响吉他和原音。
               </p>
               <h4>04　边听边核对</h4>
               <p>
@@ -1025,7 +1063,9 @@ function App() {
                 {raw.kind === "参考校订"
                   ? "按提供的 5 页弹唱谱提取和弦、节奏、简谱和歌词，结合录音校准起拍与速度。扫弦按和弦展开，简谱仅供跟唱。不是自动扒出的原声分轨。"
                   : raw.kind === "自动编配"
-                    ? "根据音频估计大调调号、速度和半小节和弦，另配固定分解节奏。问号表示和声不确定；转位、挂留与尾音可能识别有误。"
+                    ? raw.rhythmVersion
+                      ? "从音频估计速度、和弦、低音与十六分起音，按可弹指法编配分解、双音和扫弦。扫弦方向和弦品是估计，可能混入人声、鼓或贝斯。? 表示建议核对和声或节奏。"
+                      : "旧版谱使用固定分解节奏。可在曲库选中导入曲，点「重新分析」另存新版，原谱和校订会保留。"
                     : raw.kind === "旋律估计"
                       ? "按单音基频估计，按十六分音符量化后映射到吉他指板，不识别和声与演奏技法。"
                       : "原创四和弦练习。先熟悉分解和弦，再练上下扫弦。"}

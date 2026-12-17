@@ -26,8 +26,61 @@ export function example(single = false) {
   );
   return pcm;
 }
-export function wav(single = false) {
-  const pcm = example(single);
+// Independent performance in A major. There are gaps, simultaneous notes and
+// unequal stroke delays; no dependence on the analyser's chord dictionary.
+export function mixedExample() {
+  const bpm = 108;
+  const step = (rate * 15) / bpm;
+  const events: [number, number[]][] = [
+    [0, [45, 61]],
+    [2, [52]],
+    [3, [57]],
+    [5, [61]],
+    [6, [64]],
+    [8, [45, 57]],
+    [10, [52]],
+    [11, [61]],
+    [14, [64]],
+    [16, [40, 56]],
+    [19, [47]],
+    [20, [52]],
+    [22, [59]],
+    [24, [64]],
+    [25, [59]],
+    [27, [56]],
+    [30, [47, 52]],
+  ];
+  const strums = [
+    [50, 57, 62, 66],
+    [45, 52, 57, 61, 64],
+    [40, 47, 52, 56, 59, 64],
+    [45, 52, 57, 61, 64],
+  ];
+  strums.forEach((chord, i) => {
+    for (const at of i % 2 ? [0, 4, 7, 8, 12, 15] : [0, 3, 4, 6, 10, 12, 14]) {
+      events.push([32 + 16 * i + at, at % 4 ? [...chord].reverse() : chord]);
+    }
+  });
+  const pcm = new Float32Array(Math.round(96 * step));
+  for (const [at, pitches] of events) {
+    pitches.forEach((pitch, i) => {
+      const start = Math.round(
+        at * step + (pitches.length >= 3 ? i * 0.009 * rate : 0),
+      );
+      const f = 440 * 2 ** ((pitch - 69) / 12);
+      for (let j = start; j < Math.min(start + rate * 0.7, pcm.length); j++) {
+        const t = (j - start) / rate;
+        const a = 2 * Math.PI * f * t;
+        pcm[j] +=
+          0.1 *
+          Math.exp(-7 * t) *
+          (Math.sin(a) + 0.25 * Math.sin(2 * a) + 0.14 * Math.sin(3 * a));
+      }
+    });
+  }
+  return { bpm, pcm, events };
+}
+export function wav(single = false, pcm = example(single)) {
   const out = Buffer.alloc(44 + pcm.length * 2);
   out.write("RIFF");
   out.writeUInt32LE(out.length - 8, 4);

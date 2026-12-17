@@ -122,13 +122,16 @@ async function drawSheet(svg: SVGSVGElement, page: PDFPage, fonts: Fonts) {
             : 0;
       const x = left + attribute("x") * scale,
         y = top - attribute("y") * scale;
-      const font = /[^\x20-\x7e]/.test(text)
-        ? fonts.chinese
-        : style.fontFamily.includes("Georgia")
-          ? fonts.serif
-          : Number(style.fontWeight) >= 600
-            ? fonts.bold
-            : fonts.regular;
+      const font =
+        text === "×"
+          ? fonts.bold
+          : /[^\x20-\x7e]/.test(text)
+            ? fonts.chinese
+            : style.fontFamily.includes("Georgia")
+              ? fonts.serif
+              : Number(style.fontWeight) >= 600
+                ? fonts.bold
+                : fonts.regular;
       if (
         font === fonts.chinese &&
         Array.from(text).some((c) => !fonts.chars.has(c.codePointAt(0)!))

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
-import { wav } from "./fixtures";
+import { mixedExample, wav } from "./fixtures";
 
 async function upgrade(browser: Browser, legacy: string, next: string) {
   const temp = await mkdtemp(join(tmpdir(), "guitar-upgrade-"));
@@ -20,6 +20,15 @@ async function upgrade(browser: Browser, legacy: string, next: string) {
     await page.locator('input[name="bpm"]').fill("88");
     await page.getByText("保存校订", { exact: true }).click();
     await page.getByText("已保存校订", { exact: true }).waitFor();
+    const hasPair = (await page.locator("h1").innerText()) === "故乡";
+    if (hasPair) {
+      await page.getByRole("button", { name: "已校订", exact: true }).click();
+      await page.locator(".compare button").click();
+      await page.getByLabel("校订", { exact: true }).click();
+      await page.locator('input[name="bpm"]').fill("85");
+      await page.getByText("保存校订", { exact: true }).click();
+      await page.getByText("85 BPM", { exact: true }).waitFor();
+    }
     await page.getByText("导入音频", { exact: true }).click();
     await page.locator("input[type=file]").setInputFiles({
       name: "旧版练习.wav",
@@ -28,18 +37,53 @@ async function upgrade(browser: Browser, legacy: string, next: string) {
     });
     await page.getByText("生成吉他谱", { exact: true }).click();
     await page.getByText(/已存入本机曲库/).waitFor();
+    await page.getByLabel("校订", { exact: true }).click();
+    await page.locator('input[name="bpm"]').fill("84");
+    await page.getByText("保存校订", { exact: true }).click();
+    await page.getByText("已保存校订", { exact: true }).waitFor();
     await page.close();
     await copyFile(next, file);
     const updated = await context.newPage();
     await updated.goto(pathToFileURL(file).href);
     await updated.getByText("88 BPM", { exact: true }).waitFor();
     await updated.getByText("我的曲库", { exact: true }).click();
+    if (hasPair) {
+      const old = updated
+        .locator('.track-info[title="故乡"]')
+        .filter({ hasText: "自动编配 · 旧版" });
+      await old.click();
+      await updated.getByText(/85 BPM/).waitFor();
+      assert.equal(
+        await updated.locator(".chosen [aria-label=恢复]").count(),
+        0,
+      );
+      await updated
+        .locator(".track-info")
+        .filter({ hasText: "自动编配 · 92 小节" })
+        .click();
+      await updated.getByText(/71\.03 BPM/).waitFor();
+    }
+    await updated.getByText("旧版练习", { exact: true }).click();
+    await updated.getByText("重新分析", { exact: true }).click();
+    await updated.getByText("生成并另存新谱", { exact: true }).click();
+    await updated.getByText(/已存入本机曲库/).waitFor();
+    await updated.reload();
+    await updated
+      .locator(".chosen")
+      .filter({ hasText: "旧版练习 · 重析" })
+      .waitFor();
+    await updated.getByText("开始练习", { exact: true }).click();
+    await updated.getByText("96 BPM", { exact: true }).waitFor();
+    await updated.getByText("我的曲库", { exact: true }).click();
     await updated.getByText("旧版练习", { exact: true }).click();
     await updated.getByText("开始练习", { exact: true }).click();
+    await updated.getByText("84 BPM", { exact: true }).waitFor();
     await updated.getByLabel("播放音源").selectOption("原音");
     await updated.getByLabel("播放", { exact: true }).click();
     await updated.getByText("0:01", { exact: true }).waitFor();
-    console.log("同路径升级后，旧版校订、导入谱和原音播放通过");
+    console.log(
+      "同路径升级、重新分析另存 96 BPM、旧版 84 BPM 校订与原音播放通过",
+    );
   } finally {
     await context.close();
     await rm(temp, { recursive: true, force: true });
@@ -109,6 +153,11 @@ async function verify() {
     const toggle = (name: string) =>
       page.getByRole("switch", { name, exact: true }).click();
     const label = (name: string) => page.getByLabel(name, { exact: true });
+    const fretMarks = (bar: number) =>
+      page
+        .locator(`[data-bar="${bar}"] text[paint-order="stroke"]`)
+        .allTextContents();
+    const allFrets = ["0", "2", "3", "2", "2", "2", "3", "2"];
     await page.goto(web ? file : pathToFileURL(file).href);
     await page.waitForSelector(".play");
     if (web) {
@@ -117,8 +166,15 @@ async function verify() {
       assert.equal(await page.locator("#recording").textContent(), "");
     }
     const personal = (await page.locator("h1").innerText()) === "故乡";
+    if (!personal) {
+      assert.deepEqual(await fretMarks(4), Array(8).fill("×"));
+      await toggle("显示全部品位");
+      assert.deepEqual(await fretMarks(4), allFrets);
+      await toggle("显示全部品位");
+    }
     if (personal) {
       assert.equal(await page.locator(".measure").count(), 92);
+      assert.deepEqual((await fretMarks(2)).slice(-4), ["×", "0", "×", "0"]);
       await button("主歌 A").click();
       await button("参考校订").click();
       console.log(await page.locator(".compare").innerText());
@@ -289,17 +345,27 @@ async function verify() {
     if (personal) {
       await page.locator(".track-info").filter({ hasText: "自动编配" }).click();
       await checkPDF("auto");
+      await label("打印版本").selectOption("numbers");
+      await checkPDF("auto-numbers");
+      await label("打印版本").selectOption("full");
       await label("搜索曲库").fill("山间");
       assert.equal(await page.locator(".track").count(), 1);
       await checkPDF("lesson");
     }
+    assert.deepEqual(await fretMarks(4), Array(8).fill("×"));
+    await label("打印版本").selectOption("numbers");
+    assert.deepEqual(await fretMarks(4), allFrets);
+    await checkPDF("lesson-numbers");
+    await label("打印版本").selectOption("full");
     await button("练习室").click();
     async function submit() {
+      const start = performance.now();
       await button("生成吉他谱").click();
       await page
         .locator("dialog")
         .waitFor({ state: "detached", timeout: 45000 });
       console.log(
+        `制谱至打开 ${Math.round(performance.now() - start)} ms`,
         await page.locator("h1").innerText(),
         await page.locator(".meta").innerText(),
       );
@@ -309,7 +375,73 @@ async function verify() {
       await page.locator("input[type=file]").setInputFiles(process.argv[3]);
       await submit();
       assert.equal(await page.locator(".tag").innerText(), "自动编配");
+      if (personal && process.env.CHECK_EMBEDDED) {
+        await page.getByText(/已存入本机曲库/).waitFor();
+        assert.ok(
+          await page.evaluate(async () => {
+            const original = JSON.parse(
+              document.getElementById("library")!.textContent!,
+            )[1];
+            const songs = await new Promise<{ song: typeof original }[]>(
+              (resolve, reject) => {
+                const req = indexedDB.open("xianxu-v1");
+                req.onsuccess = () => {
+                  const all = req.result
+                    .transaction("scores")
+                    .objectStore("scores")
+                    .getAll();
+                  all.onsuccess = () => resolve(all.result);
+                  all.onerror = () => reject(all.error);
+                  req.result.close();
+                };
+              },
+            );
+            return (
+              JSON.stringify(songs[0].song.bars) ===
+              JSON.stringify(original.bars)
+            );
+          }),
+        );
+        console.log("音频重新导入与内置自动谱逐事件完全一致");
+      }
     }
+    await button("导入音频").click();
+    await page.locator("input[type=file]").setInputFiles({
+      name: "交替节奏.wav",
+      buffer: wav(false, mixedExample().pcm),
+      mimeType: "audio/wav",
+    });
+    await submit();
+    await button("2 · 扫弦").click();
+    await button("播放").click();
+    await page.waitForFunction(
+      () => document.querySelector(".left b")?.textContent === "3",
+    );
+    await button("暂停").click();
+    await button("我的曲库").click();
+    await checkPDF("mixed");
+    await button("继续练习").click();
+    await button("校订").click();
+    await button("↑ 回扫").click();
+    await button("保存校订").click();
+    await page.getByText("已保存校订", { exact: true }).waitFor();
+    // Explicit numbers written by an editor, including a new two-note pluck.
+    await button("1 · 分解").click();
+    await button("校订").click();
+    await label("选择弦").selectOption("3");
+    await label("选择品").selectOption("2");
+    await button("写入").click();
+    await label("选择弦").selectOption("2");
+    await label("选择品").selectOption("0");
+    await button("叠加此弦").click();
+    await button("保存校订").click();
+    assert.deepEqual((await fretMarks(1)).slice(0, 2), ["×", "0"]);
+    await button("我的曲库").click();
+    assert.deepEqual((await fretMarks(1)).slice(0, 2), ["×", "0"]);
+    await checkPDF("dyad");
+    await label("打印版本").selectOption("numbers");
+    await button("继续练习").click();
+    assert.deepEqual((await fretMarks(1)).slice(0, 2), ["2", "0"]);
     for (const single of [false, true]) {
       await button("导入音频").click();
       if (single) await button("单音旋律").click();
@@ -339,6 +471,7 @@ async function verify() {
     await page.locator(".track-info").filter({ hasText: "独奏" }).click();
     await page.reload();
     await page.locator(".chosen").filter({ hasText: "独奏" }).waitFor();
+    assert.ok((await fretMarks(1)).every((t) => /^\d+$/.test(t)));
     await checkPDF("edited");
     await button("开始练习").click();
     assert.ok((await page.locator(".single b").innerText()).includes("2 品"));

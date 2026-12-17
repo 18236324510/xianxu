@@ -1,5 +1,12 @@
 import { Fragment, memo, useEffect, useMemo, useRef } from "react";
-import { chordAt, shapes, sounded, type Bar, type Song } from "./music";
+import {
+  chordAt,
+  shapes,
+  sounded,
+  tabMark,
+  type Bar,
+  type Song,
+} from "./music";
 
 const strings = [0, 1, 2, 3, 4, 5];
 export function Diagram({
@@ -134,6 +141,7 @@ function Measure({
   const cursor = x(tick);
   const duration = (i: number) =>
     (bar.notes[i + 1]?.at ?? 16) - bar.notes[i].at;
+  const beamLength = (i: number) => (duration(i) === 3 ? 2 : duration(i));
   const group = (i: number) => Math.floor(bar.notes[i].at / 4);
   return (
     <g className="measure" data-bar={index + 1}>
@@ -237,7 +245,8 @@ function Measure({
       {bar.notes.map((hit, i) => {
         const xx = x(hit.at),
           len = duration(i);
-        const picks = sounded(hit, chordAt(bar, hit.at));
+        const chord = chordAt(bar, hit.at);
+        const picks = sounded(hit, chord);
         const lowest = Math.max(...picks.map((p) => p[0]));
         const from = hit.sweep ? sy(Math.abs(hit.sweep)) : sy(lowest) + 5;
         const play = active && Math.floor(tick) === hit.at;
@@ -257,15 +266,15 @@ function Measure({
             {len >= 8 && <circle cx={xx} cy={beam} r="3.5" fill="#fff" />}
             {len < 4 &&
               [2, 1].map((level) => {
-                if (len > level) return null;
+                if (beamLength(i) > level) return null;
                 const next =
                   i + 1 < bar.notes.length &&
                   group(i + 1) === group(i) &&
-                  duration(i + 1) <= level;
+                  beamLength(i + 1) <= level;
                 const prev =
                   i > 0 &&
                   group(i - 1) === group(i) &&
-                  duration(i - 1) <= level;
+                  beamLength(i - 1) <= level;
                 if (!next && prev) return null;
                 const end = next
                   ? x(hit.at + len)
@@ -288,6 +297,7 @@ function Measure({
               picks.map(([s, f]) => (
                 <text
                   key={s}
+                  aria-label={`${s} 弦 ${f} 品`}
                   x={xx}
                   y={sy(s) + 5}
                   fontSize="15.5"
@@ -297,9 +307,7 @@ function Measure({
                   strokeWidth="4"
                   paintOrder="stroke"
                 >
-                  {numbers || hit.picks.find((p) => p[0] === s)?.[1] !== -1
-                    ? f
-                    : "×"}
+                  {tabMark(chord, s, f, numbers)}
                 </text>
               ))
             )}
@@ -432,7 +440,7 @@ export const Line = memo(function Line({
             tick={tick >= i * 16 && tick < (i + 1) * 16 ? tick - i * 16 : -1}
             loop={start + i >= a && start + i < b}
             last={start + i === song.bars.length - 1}
-            numbers={numbers}
+            numbers={numbers || song.kind === "旋律估计"}
           />
         </g>
       ))}

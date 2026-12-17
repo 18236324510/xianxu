@@ -15,10 +15,12 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { Entry } from "./library";
+import { originals, type Entry } from "./library";
 import { practiceVersion, type Song } from "./music";
 import { paginate, Pages, version } from "./pages";
 import { downloadPDF, loadPreviewFont } from "./pdf";
+
+const restorable = new Set(originals.map(({ song }) => song.id));
 
 function Jacket({ song }: { song: Song }) {
   const palette =
@@ -58,9 +60,11 @@ export function Catalog({
   select,
   practice,
   remove,
+  reanalyze,
   notify,
   initialSimple,
   numbers,
+  numbered,
 }: {
   entries: Entry[];
   current: Entry;
@@ -68,9 +72,11 @@ export function Catalog({
   select: (e: Entry) => void;
   practice: (entry: Entry, simple: boolean) => void;
   remove: (e: Entry) => void;
+  reanalyze: () => void;
   notify: (s: string) => void;
   initialSimple: boolean;
   numbers: boolean;
+  numbered: (all: boolean) => void;
 }) {
   const [query, search] = useState("");
   const [filter, setFilter] = useState("全部");
@@ -155,11 +161,13 @@ export function Catalog({
               {e.file || e.song.edited ? (
                 <button
                   className="icon"
-                  aria-label={e.file ? "删除" : "恢复"}
-                  title={e.file ? "从曲库删除" : "恢复内置版本"}
+                  aria-label={restorable.has(e.song.id) ? "恢复" : "删除"}
+                  title={
+                    restorable.has(e.song.id) ? "恢复内置版本" : "从曲库删除"
+                  }
                   onClick={() => remove(e)}
                 >
-                  {e.file ? <Trash2 /> : <RotateCcw />}
+                  {restorable.has(e.song.id) ? <RotateCcw /> : <Trash2 />}
                 </button>
               ) : (
                 <ChevronRight />
@@ -197,8 +205,10 @@ export function Catalog({
           raw={selected.song}
           resume={selected === current}
           notify={notify}
+          reanalyze={selected.file ? reanalyze : undefined}
           initialSimple={initialSimple}
           numbers={numbers}
+          numbered={numbered}
           practice={(simple) => practice(selected, simple)}
         />
       )}
@@ -208,17 +218,21 @@ export function Catalog({
 
 function Preview({
   raw,
+  reanalyze,
   resume,
   notify,
   initialSimple,
   numbers,
+  numbered,
   practice,
 }: {
   raw: Song;
+  reanalyze?: () => void;
   resume: boolean;
   notify: (s: string) => void;
   initialSimple: boolean;
   numbers: boolean;
+  numbered: (all: boolean) => void;
   practice: (simple: boolean) => void;
 }) {
   const [simple, simplify] = useState(
@@ -264,7 +278,7 @@ function Preview({
     try {
       await downloadPDF(
         container,
-        `${song.title} - ${version(song)}${simple ? " - 简易扫弦" : ""}`,
+        `${song.title} - ${version(song)}${simple ? " - 简易扫弦" : numbers && song.kind !== "旋律估计" ? " - 全品位" : ""}`,
         setBusy,
       );
     } catch (error) {
@@ -288,6 +302,15 @@ function Preview({
           <span>A4 纵向 · {pages.length} 页</span>
         </div>
         <div className="actions">
+          {reanalyze && (
+            <button
+              title="从本机录音生成一份新谱，原谱与校订不变"
+              onClick={reanalyze}
+              disabled={!!busy}
+            >
+              重新分析
+            </button>
+          )}
           <button className="soft" onClick={() => practice(simple)}>
             <Play />
             {resume ? "继续练习" : "开始练习"}
@@ -313,10 +336,15 @@ function Preview({
               <select
                 aria-label="打印版本"
                 disabled={!!busy}
-                value={simple ? "simple" : "full"}
-                onChange={(e) => simplify(e.target.value === "simple")}
+                value={simple ? "simple" : numbers ? "numbers" : "full"}
+                onChange={(e) => {
+                  simplify(e.target.value === "simple");
+                  if (e.target.value !== "simple")
+                    numbered(e.target.value === "numbers");
+                }}
               >
-                <option value="full">完整六线谱</option>
+                <option value="full">完整六线谱 · ×</option>
+                <option value="numbers">全品位六线谱</option>
                 <option value="simple">简易扫弦</option>
               </select>
               <ChevronDown />
