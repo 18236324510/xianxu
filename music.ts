@@ -1,0 +1,129 @@
+// One tick is a sixteenth. Guitar strings are numbered high to low, frets relative to capo.
+export type Pick = [string: number, fret: number];
+export type Hit = { at: number; picks: Pick[]; sweep?: number };
+export type Change = [tick: number, chord: string];
+export type Bar = {
+  changes: Change[];
+  notes: Hit[];
+  voice?: { at: number; n: string; low: boolean; word: string }[];
+  uncertain?: boolean;
+};
+export type Song = {
+  id: string;
+  title: string;
+  kind: "参考校订" | "自动编配" | "旋律估计" | "入门练习";
+  bpm: number;
+  offset: number;
+  capo: number;
+  key: string;
+  bars: Bar[];
+  sections: Change[];
+  peaks?: number[];
+  recording?: string;
+  edited?: boolean;
+};
+export const tuning = [40, 45, 50, 55, 59, 64];
+export const names = "C Db D Eb E F Gb G Ab A Bb B".split(" ");
+export const pitchName = (m: number) =>
+  names[m % 12] + (Math.floor(m / 12) - 1);
+export const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
+export const root = (name: string) =>
+  names.indexOf(name.match(/^[A-G]b?/)?.[0] ?? "");
+
+// Finger order: index, middle, ring, little. Repeated indices indicate a barre.
+export const shapes: Record<string, [string, string]> = {
+  Em: ["022000", "023000"],
+  "D5/A": ["x0023x", "000130"],
+  C: ["x32010", "032010"],
+  G: ["320003", "320004"],
+  D: ["xx0232", "000132"],
+  Am: ["x02210", "002310"],
+  F: ["133211", "134211"],
+  E: ["022100", "023100"],
+  A: ["x02220", "001230"],
+  Dm: ["xx0231", "000231"],
+  Bm: ["x24432", "013421"],
+  Cmaj7: ["x32000", "032000"],
+  "D/A": ["x00232", "000132"],
+  "C/E": ["032010", "032010"],
+  "D/F#": ["2x0232", "T00132"],
+  Dsus4: ["xx0233", "000134"],
+  Dsus2: ["xx0230", "000130"],
+  G7: ["320001", "320001"],
+  A7: ["x02020", "002030"],
+  D7: ["xx0212", "000213"],
+  B7: ["x21202", "021304"],
+  Cm: ["x35543", "013421"],
+  Db: ["x46664", "012341"],
+  Dbm: ["x46654", "013421"],
+  Eb: ["x65343", "043121"],
+  Ebm: ["x68876", "013421"],
+  Fm: ["133111", "134111"],
+  Gb: ["244322", "134211"],
+  Gbm: ["244222", "134111"],
+  Gm: ["355333", "134111"],
+  Ab: ["466544", "134211"],
+  Abm: ["466444", "134111"],
+  Bb: ["x13331", "012341"],
+  Bbm: ["x13321", "013421"],
+  B: ["x24442", "012341"],
+};
+export function chordAt(bar: Bar, t: number) {
+  return bar.changes.filter(([at]) => at <= t).at(-1)?.[1] ?? "";
+}
+export function sounded(hit: Hit, chord: string): Pick[] {
+  const frets = shapes[chord]?.[0] ?? "xxxxxx";
+  if (hit.sweep) {
+    const list: Pick[] = [];
+    for (let s = Math.abs(hit.sweep); s >= 1; s--)
+      if (frets[6 - s] !== "x") list.push([s, +frets[6 - s]]);
+    return hit.sweep < 0 ? list.reverse() : list;
+  }
+  return hit.picks
+    .map(([s, f]): Pick => [s, f < 0 ? Number(frets[6 - s]) : f])
+    .filter(([, f]) => Number.isFinite(f));
+}
+export function arrange(changes: Change[], simple = false): Hit[] {
+  return Array.from({ length: simple ? 4 : 8 }, (_, i) => {
+    const at = i * (simple ? 4 : 2);
+    const chord = changes.filter(([t]) => t <= at).at(-1)?.[1];
+    const strings = [...(shapes[chord ?? ""]?.[0] ?? "")].flatMap((v, i) =>
+      v === "x" ? [] : [6 - i],
+    );
+    if (simple) return { at, picks: [], sweep: strings[0] };
+    return {
+      at,
+      picks: [[strings[[0, 2, 1, 2, 0, 2, 1, 2][i]] ?? 1, -1]],
+    } as Hit;
+  }).filter((n) => changes.length && (n.sweep || n.picks.length));
+}
+export const lesson: Song = {
+  id: "lesson",
+  title: "山间来信",
+  kind: "入门练习",
+  bpm: 80,
+  capo: 0,
+  offset: 0,
+  key: "G",
+  sections: [
+    [0, "分解和弦"],
+    [8, "扫弦练习"],
+  ],
+  bars: "Em C G D Em C D G G D Em C G D C G".split(" ").map((chord, i) => {
+    const changes: Change[] = [[0, chord]];
+    return {
+      changes,
+      notes:
+        i < 8
+          ? arrange(changes)
+          : [0, 4, 6, 8, 10, 12, 14].map((at) => ({
+              at,
+              picks: [],
+              sweep: at % 4 === 2 ? -3 : 6 - shapes[chord][0].search(/\d/),
+            })),
+    };
+  }),
+};
+export function clock(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+}
