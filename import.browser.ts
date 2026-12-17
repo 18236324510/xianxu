@@ -127,7 +127,7 @@ async function check() {
     console.log("合成试听：只发送规范链接，播放、PDF、刷新后只存谱通过");
 
     for (const file of process.argv.slice(2)) {
-      await button("导入音频").click();
+      await button("导入音频 / PDF").click();
       await page.locator("input[type=file]").setInputFiles(file);
       await button("生成吉他谱").click();
       await page.locator("dialog").waitFor({ state: "detached" });
@@ -140,7 +140,7 @@ async function check() {
       inputs.filter((e) => e.media).every((e) => e.media === "audio/wav"),
     );
     console.log(`${inputs.length - 1} 份合成视频只存 WAV`);
-    await button("导入音频").click();
+    await button("导入音频 / PDF").click();
     await button("标签页声音").click();
     await button("选择标签页并开始录音").click();
     await button("停止并制谱").waitFor({ timeout: 10000 });
@@ -157,7 +157,7 @@ async function check() {
       (await records(page)).find((e) => e.name.startsWith("标签页录音"))?.media,
       "audio/wav",
     );
-    await button("导入音频").click();
+    await button("导入音频 / PDF").click();
     await button("标签页声音").click();
     await button("选择标签页并开始录音").click();
     await button("停止并制谱").waitFor({ timeout: 10000 });

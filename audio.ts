@@ -1,4 +1,12 @@
-import { chordAt, hz, sounded, sweepDelay, tuning, type Song } from "./music";
+import {
+  chordAt,
+  hz,
+  sounded,
+  sweepDelay,
+  timeline,
+  tuning,
+  type Song,
+} from "./music";
 
 let context: AudioContext;
 let master: GainNode;
@@ -104,6 +112,7 @@ export class Player {
   private song!: Song;
   private settings!: Settings;
   private position = 0;
+  private grid!: ReturnType<typeof timeline>;
   constructor(
     private report: (p: Position) => void,
     private onError: (text: string) => void,
@@ -124,8 +133,8 @@ export class Player {
   }
   private get limit() {
     return this.settings.loop
-      ? this.settings.end * 16
-      : this.song.bars.length * 16;
+      ? this.grid.elapsed(this.settings.end * 16)
+      : this.grid.length;
   }
   private get time() {
     if (this.live && !this.starting)
@@ -178,7 +187,8 @@ export class Player {
       (old.speed !== settings.speed ||
         old.mode !== settings.mode ||
         (settings.loop &&
-          (this.position < settings.start * 16 || this.position >= this.limit)))
+          (this.position < settings.start * 16 ||
+            this.position >= settings.end * 16)))
     ) {
       this.play(this.song, settings, this.position, false);
     }
@@ -187,8 +197,10 @@ export class Player {
     this.reset();
     const ctx = sound();
     this.song = song;
+    this.grid = timeline(song);
     this.update(settings);
-    const start = settings.loop ? settings.start * 16 : 0;
+    tick = this.grid.elapsed(tick);
+    const start = settings.loop ? this.grid.elapsed(settings.start * 16) : 0;
     if (tick >= this.limit - 0.02 || tick < start) tick = start;
     this.anchor = this.position = tick;
     this.next = Math.ceil(tick - 0.025);
@@ -245,7 +257,7 @@ export class Player {
       }
       return;
     }
-    this.position = Math.max(t, this.anchor);
+    this.position = this.grid.slot(Math.max(t, this.anchor));
     if (now - this.lastReport > 0.035) {
       this.report({
         playing: true,
@@ -260,12 +272,13 @@ export class Player {
       ((this.next - t) * this.step) / s.speed < 0.095
     ) {
       const tick = this.next++,
-        local = tick % 16;
+        slot = this.grid.slot(tick),
+        local = slot % 16;
       if (tick < t - 0.6) continue;
       const at = now + Math.max(0, ((tick - t) * this.step) / s.speed);
       if (s.metronome && local % 4 === 0) click(at, local === 0, beats);
       if (s.mode === "原音") continue;
-      const bar = song.bars[Math.floor(tick / 16)];
+      const bar = song.bars[Math.floor(slot / 16)];
       const hit = bar.notes.find((n) => n.at === local);
       if (!hit) continue;
       sounded(hit, chordAt(bar, local)).forEach(([str, f], i) => {

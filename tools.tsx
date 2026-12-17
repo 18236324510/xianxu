@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   AudioLines,
   FileMusic,
+  FileText,
   Mic,
   Upload,
   Volume2,
@@ -34,6 +35,7 @@ import {
 } from "./music";
 import type { Entry } from "./library";
 import { Diagram } from "./score";
+import { isPDF, readPDF } from "./read-pdf";
 
 export function Dialog({
   title,
@@ -87,9 +89,17 @@ export function Importer({
       typeof initial === "string" ? undefined : initial,
     ),
     [progress, setProgress] = useState(-1);
-  const [source, setSource] = useState<"file" | "link" | "tab">(
-    typeof initial === "string" ? "link" : "file",
+  const [source, setSource] = useState<"file" | "link" | "tab" | "pdf">(
+    typeof initial === "string" ? "link" : isPDF(initial) ? "pdf" : "file",
   );
+  const pdf = source === "pdf";
+  const local = pdf || source === "file";
+  const chosen = pdf === isPDF(file) ? file : undefined;
+  function selectFile(value?: File) {
+    if (!value) return;
+    setFile(value);
+    switchTo(isPDF(value) ? "pdf" : "file");
+  }
   const [text, write] = useState(typeof initial === "string" ? initial : "");
   const link = pasted(text);
   const [status, report] = useState("");
@@ -135,11 +145,7 @@ export function Importer({
     worker.current?.terminate();
   }
   async function start(data: FormData) {
-    if (
-      progress >= 0 ||
-      (source === "file" && !file) ||
-      (source === "link" && !link)
-    )
+    if (progress >= 0 || (local && !chosen) || (source === "link" && !link))
       return;
     setError("");
     setProgress(0);
@@ -150,6 +156,19 @@ export function Importer({
     for (const k of ["bpm", "offset", "capo"] as const)
       if (data.get(k)) options[k] = Number(data.get(k));
     try {
+      if (pdf) {
+        report("正在本机打开曲谱…");
+        const entry = await readPDF(
+          chosen!,
+          signal,
+          report,
+          options.bpm,
+          options.capo,
+        );
+        signal.throwIfAborted();
+        done(entry);
+        return;
+      }
       let input: File;
       if (source === "tab") {
         report("请选择浏览器标签页并勾选共享音频…");
@@ -246,6 +265,14 @@ export function Importer({
             </button>
             <button
               type="button"
+              aria-pressed={pdf}
+              onClick={() => switchTo("pdf")}
+            >
+              <FileText />
+              PDF 曲谱
+            </button>
+            <button
+              type="button"
               aria-pressed={source === "link"}
               onClick={() => switchTo("link")}
             >
@@ -338,79 +365,101 @@ export function Importer({
               e.preventDefault();
               e.stopPropagation();
               if (progress < 0) {
-                setFile(e.dataTransfer.files[0]);
-                setError("");
+                selectFile(e.dataTransfer.files[0]);
               }
             }}
           >
             <input
               type="file"
               hidden
-              accept="audio/*,video/*,.m4a,.wav,.mp3,.flac,.mp4,.mov,.webm,.mkv"
+              accept={
+                pdf
+                  ? "application/pdf,.pdf"
+                  : "audio/*,video/*,.m4a,.wav,.mp3,.flac,.mp4,.mov,.webm,.mkv,.pdf"
+              }
               onChange={(e) => {
-                setFile(e.target.files?.[0]);
-                setError("");
+                selectFile(e.target.files?.[0]);
+                e.target.value = "";
               }}
             />
-            {file ? <FileMusic /> : <Upload />}
-            <b>{file?.name ?? "拖入音视频、点击选文件，或粘贴分享链接"}</b>
+            {pdf ? <FileText /> : chosen ? <FileMusic /> : <Upload />}
+            <b>
+              {chosen?.name ??
+                (pdf
+                  ? "拖入 PDF 曲谱，或点击选择文件"
+                  : "拖入音视频或 PDF，点击选文件，或粘贴分享链接")}
+            </b>
             <small>
-              {file
+              {chosen
                 ? "点击可更换文件"
-                : "MP3、WAV、M4A、FLAC、MP4、WebM · 100 MB 内"}
+                : pdf
+                  ? "图片或文字版 · 24 页以内 · 最大 30 MB"
+                  : "MP3、WAV、M4A、FLAC、MP4、WebM · 100 MB 内"}
             </small>
           </label>
         )}
-        <div className="tabs">
-          <button
-            type="button"
-            className={!melody ? "on" : ""}
-            onClick={() => setMelody(false)}
-          >
-            和弦伴奏
-          </button>
-          <button
-            type="button"
-            className={melody ? "on" : ""}
-            onClick={() => setMelody(true)}
-          >
-            单音旋律
-          </button>
-        </div>
-        <p>
-          {melody
-            ? "适合干净的独奏，检测基频并按十六分音符量化到弦、品；不适合人声混音或同时弹多根弦。"
-            : "适合弹唱和整曲。按录音估计和弦、低音与十六分起音，编配扫弦、分解和双音。混音不能逐音还原，? 表示建议核对。"}
-        </p>
-        <div className="fields">
+        {pdf ? (
+          <p>
+            保留原谱，尝试识别清晰的 4/4
+            六线谱。识别成功可听吉他、慢练和校订；无法识别时仍可看原谱打拍。可选填速度和夹位，未读出时按
+            80 BPM、不夹练习。
+          </p>
+        ) : (
+          <>
+            <div className="tabs">
+              <button
+                type="button"
+                className={!melody ? "on" : ""}
+                onClick={() => setMelody(false)}
+              >
+                和弦伴奏
+              </button>
+              <button
+                type="button"
+                className={melody ? "on" : ""}
+                onClick={() => setMelody(true)}
+              >
+                单音旋律
+              </button>
+            </div>
+            <p>
+              {melody
+                ? "适合干净的独奏，检测基频并按十六分音符量化到弦、品；不适合人声混音或同时弹多根弦。"
+                : "适合弹唱和整曲。按录音估计和弦、低音与十六分起音，编配扫弦、分解和双音。混音不能逐音还原，? 表示建议核对。"}
+            </p>
+          </>
+        )}
+        <div className="fields" key={pdf ? "pdf" : "audio"}>
           <label>
             速度 BPM
             <input
               name="bpm"
-              placeholder="自动"
+              placeholder={pdf ? "自动 / 80" : "自动"}
               type="number"
               min="40"
               max="220"
               step=".01"
             />
           </label>
-          <label>
-            起拍（秒）
-            <input
-              name="offset"
-              placeholder="自动"
-              type="number"
-              min="0"
-              max="900"
-              step=".001"
-            />
-          </label>
+          {!pdf && (
+            <label>
+              起拍（秒）
+              <input
+                name="offset"
+                placeholder="自动"
+                type="number"
+                min="0"
+                max="900"
+                step=".001"
+              />
+            </label>
+          )}
           <label>
             变调夹（品）
             <input
               name="capo"
               type="number"
-              placeholder={melody ? "不夹" : "自动"}
+              placeholder={pdf ? "自动 / 不夹" : melody ? "不夹" : "自动"}
               min="0"
               max="7"
             />
@@ -418,7 +467,9 @@ export function Importer({
         </div>
         <div className="local-only">
           <ShieldCheck />
-          本机分析 · 4/4 拍 · 最长 15 分钟
+          {pdf
+            ? "本机读取 · 原文件存入此浏览器 · 不上传"
+            : "本机分析 · 4/4 拍 · 最长 15 分钟"}
           {source === "file"
             ? " · 视频只保存音轨"
             : source === "link"
@@ -429,25 +480,27 @@ export function Importer({
         {!stop && (
           <button
             className="primary full"
-            disabled={
-              source === "file" ? !file : source === "link" ? !link : false
-            }
+            disabled={local ? !chosen : source === "link" ? !link : false}
           >
             {progress >= 0 ? (
               <LoaderCircle className="turning" />
+            ) : pdf ? (
+              <FileText />
             ) : (
               <AudioLines />
             )}
             {progress < 0
-              ? again
-                ? "生成并另存新谱"
-                : source === "tab"
-                  ? "选择标签页并开始录音"
-                  : source === "link"
-                    ? link?.platform === "汽水音乐"
-                      ? "读取试听并制谱"
-                      : "读取分享并制谱"
-                    : "生成吉他谱"
+              ? pdf
+                ? "导入 PDF 并识谱"
+                : again
+                  ? "生成并另存新谱"
+                  : source === "tab"
+                    ? "选择标签页并开始录音"
+                    : source === "link"
+                      ? link?.platform === "汽水音乐"
+                        ? "读取试听并制谱"
+                        : "读取分享并制谱"
+                      : "生成吉他谱"
               : progress === 0
                 ? status
                 : `正在分析 ${progress}%`}
@@ -653,7 +706,10 @@ export function Editor({
     const updated: Bar = {
       ...bar,
       changes,
-      notes: mode === "pattern" ? arrange(changes) : notes,
+      notes:
+        mode === "pattern"
+          ? arrange(changes).filter((n) => n.at < (bar.ticks ?? 16))
+          : notes,
       uncertain: false,
     };
     if (mode === "pattern" && !changes.length)
@@ -699,18 +755,20 @@ export function Editor({
             defaultValue={song.bpm}
           />
         </label>
-        <label>
-          起拍（秒）
-          <input
-            name="offset"
-            required
-            type="number"
-            min="0"
-            max="900"
-            step=".001"
-            defaultValue={song.offset.toFixed(3)}
-          />
-        </label>
+        {song.kind !== "PDF 识谱" && (
+          <label>
+            起拍（秒）
+            <input
+              name="offset"
+              required
+              type="number"
+              min="0"
+              max="900"
+              step=".001"
+              defaultValue={song.offset.toFixed(3)}
+            />
+          </label>
+        )}
         <label>
           变调夹（品）
           <input
@@ -723,34 +781,42 @@ export function Editor({
           />
         </label>
       </div>
-      <p>更改变调夹会移调，原音不变。起拍和速度用于对齐原音。</p>
+      <p>
+        {song.kind === "PDF 识谱"
+          ? "调整练习速度和变调夹不改变 PDF 原件。短小节保留原拍数。"
+          : "更改变调夹会移调，原音不变。起拍和速度用于对齐原音。"}
+      </p>
       {song.kind !== "旋律估计" && (
         <>
           <div className="fields">
-            {[0, 4, 8, 12].map((at) => {
-              const ch = changes.find(([t]) => t === at)?.[1] ?? "";
-              return (
-                <label key={at}>
-                  第 {at / 4 + 1} 拍和弦
-                  <select
-                    value={ch}
-                    disabled={!changes.length && at !== 0}
-                    onChange={(e) => {
-                      const next: Change[] = changes.filter(([t]) => t !== at);
-                      if (e.target.value) next.push([at, e.target.value]);
-                      setChanges(next.sort((a, b) => a[0] - b[0]));
-                    }}
-                  >
-                    {(at > 0 || !ch) && (
-                      <option value="">{at ? "沿用" : "未识别"}</option>
-                    )}
-                    {Object.keys(shapes).map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-              );
-            })}
+            {[0, 4, 8, 12]
+              .filter((at) => at < (bar.ticks ?? 16))
+              .map((at) => {
+                const ch = changes.find(([t]) => t === at)?.[1] ?? "";
+                return (
+                  <label key={at}>
+                    第 {at / 4 + 1} 拍和弦
+                    <select
+                      value={ch}
+                      disabled={!changes.length && at !== 0}
+                      onChange={(e) => {
+                        const next: Change[] = changes.filter(
+                          ([t]) => t !== at,
+                        );
+                        if (e.target.value) next.push([at, e.target.value]);
+                        setChanges(next.sort((a, b) => a[0] - b[0]));
+                      }}
+                    >
+                      {(at > 0 || !ch) && (
+                        <option value="">{at ? "沿用" : "未识别"}</option>
+                      )}
+                      {Object.keys(shapes).map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
           </div>
           <div className="tabs">
             <button
@@ -774,7 +840,7 @@ export function Editor({
         <>
           <p>选择十六分音符位置，替换该处的拨弦。● 有音，– 空位。</p>
           <div className="ticks">
-            {Array.from({ length: 16 }, (_, i) => (
+            {Array.from({ length: bar.ticks ?? 16 }, (_, i) => (
               <button
                 type="button"
                 key={i}

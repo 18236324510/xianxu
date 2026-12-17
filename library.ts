@@ -3,6 +3,7 @@ import {
   lesson,
   sounded,
   sweepDelay,
+  timeline,
   tuning,
   type Song,
 } from "./music";
@@ -10,7 +11,22 @@ import {
 export const embedded: Song[] = JSON.parse(
   document.getElementById("library")!.textContent!,
 );
-export type Entry = { song: Song; file?: Blob };
+export type SourceBox = {
+  page: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  positions: [number, number][];
+};
+export type SourcePDF = {
+  file: File;
+  pages: Blob[];
+  boxes: SourceBox[];
+  tempoRead: boolean;
+  capoRead: boolean;
+};
+export type Entry = { song: Song; file?: Blob; pdf?: SourcePDF };
 export const originals: Entry[] = [...embedded, lesson].map((song) => ({
   song,
 }));
@@ -62,6 +78,7 @@ function delta(n: number) {
   return bytes;
 }
 export function midi(song: Song) {
+  const grid = timeline(song);
   const micros = Math.round(6e7 / song.bpm);
   const stagger = (sweepDelay * 480 * song.bpm) / 60;
   const data = [
@@ -80,17 +97,18 @@ export function midi(song: Song) {
   const events: number[][] = [];
   song.bars.forEach((bar, i) =>
     bar.notes.forEach((hit, j) => {
-      const end = bar.notes[j + 1]?.at ?? 16;
+      const end = bar.notes[j + 1]?.at ?? bar.ticks ?? 16;
       sounded(hit, chordAt(bar, hit.at)).forEach(([s, f], k) => {
         const note = tuning[6 - s] + f + song.capo;
         events.push(
           [
-            (i * 16 + hit.at) * 120 + (hit.sweep ? Math.round(k * stagger) : 0),
+            grid.elapsed(i * 16 + hit.at) * 120 +
+              (hit.sweep ? Math.round(k * stagger) : 0),
             144,
             note,
             95,
           ],
-          [(i * 16 + end) * 120, 128, note, 0],
+          [grid.elapsed(i * 16 + end) * 120, 128, note, 0],
         );
       });
     }),
@@ -100,7 +118,7 @@ export function midi(song: Song) {
     data.push(...delta(t - time), ...bytes);
     time = t;
   }
-  data.push(...delta(song.bars.length * 16 * 120 - time), 255, 47, 0);
+  data.push(...delta(grid.length * 120 - time), 255, 47, 0);
   const n = data.length;
   const header = [
     77,

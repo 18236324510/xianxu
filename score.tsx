@@ -136,11 +136,11 @@ function Measure({
   last: boolean;
   numbers: boolean;
 }) {
-  const x = (at: number) => width * (0.055 + (at * 0.92) / 16);
+  const x = (at: number) => width * (0.055 + (at * 0.92) / (bar.ticks ?? 16));
   const active = tick >= 0;
   const cursor = x(tick);
   const duration = (i: number) =>
-    (bar.notes[i + 1]?.at ?? 16) - bar.notes[i].at;
+    (bar.notes[i + 1]?.at ?? bar.ticks ?? 16) - bar.notes[i].at;
   const beamLength = (i: number) => (duration(i) === 3 ? 2 : duration(i));
   const group = (i: number) => Math.floor(bar.notes[i].at / 4);
   return (
@@ -249,6 +249,7 @@ function Measure({
         const picks = sounded(hit, chord);
         const lowest = Math.max(...picks.map((p) => p[0]));
         const from = hit.sweep ? sy(Math.abs(hit.sweep)) : sy(lowest) + 5;
+        const top = sy(hit.treble ?? 1);
         const play = active && Math.floor(tick) === hit.at;
         return (
           <g
@@ -289,7 +290,7 @@ function Measure({
               })}
             {hit.sweep ? (
               <path
-                d={`M${xx} ${staff}V${from} M${xx - 4} ${hit.sweep > 0 ? from - 9 : staff + 9}l4 ${hit.sweep > 0 ? 9 : -9} 4 ${hit.sweep > 0 ? -9 : 9}`}
+                d={`M${xx} ${top}V${from} M${xx - 4} ${hit.sweep > 0 ? from - 9 : top + 9}l4 ${hit.sweep > 0 ? 9 : -9} 4 ${hit.sweep > 0 ? -9 : 9}`}
                 strokeWidth="1.9"
                 fill="none"
               />
@@ -394,11 +395,15 @@ export const Line = memo(function Line({
             width,
         );
         if (rel >= bars.length) return;
+        const slots = bars[Math.floor(rel)].ticks ?? 16;
         onSeek(
           (start + Math.floor(rel)) * 16 +
             Math.max(
               0,
-              Math.min(15, Math.round((((rel % 1) - 0.055) * 16) / 0.92)),
+              Math.min(
+                slots - 1,
+                Math.round((((rel % 1) - 0.055) * slots) / 0.92),
+              ),
             ),
         );
       }}

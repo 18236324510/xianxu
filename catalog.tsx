@@ -8,6 +8,8 @@ import {
   HardDrive,
   Minus,
   Play,
+  Pause,
+  Metronome,
   Plus,
   Printer,
   RotateCcw,
@@ -15,8 +17,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { originals, type Entry } from "./library";
-import { practiceVersion, type Song } from "./music";
+import { originals, type Entry, type SourcePDF } from "./library";
+import { Player, type Settings } from "./audio";
+import { chordAt, practiceVersion, type Song } from "./music";
 import { paginate, Pages, version } from "./pages";
 import { downloadPDF, loadPreviewFont } from "./pdf";
 
@@ -59,6 +62,9 @@ export function Catalog({
   selected,
   select,
   practice,
+  settings,
+  setBeatVolume,
+  suspended,
   remove,
   reanalyze,
   notify,
@@ -70,7 +76,10 @@ export function Catalog({
   current: Entry;
   selected: Entry;
   select: (e: Entry) => void;
-  practice: (entry: Entry, simple: boolean) => void;
+  practice: (entry: Entry, simple: boolean, at?: number) => void;
+  settings: Settings;
+  setBeatVolume: (volume: number) => void;
+  suspended: boolean;
   remove: (e: Entry) => void;
   reanalyze: () => void;
   notify: (s: string) => void;
@@ -154,7 +163,10 @@ export function Catalog({
                 <span>
                   <b>{e.song.title}</b>
                   <small>
-                    {version(e.song)} · {e.song.bars.length} 小节
+                    {version(e.song)} ·{" "}
+                    {e.pdf
+                      ? `${e.pdf.pages.length} 页`
+                      : `${e.song.bars.length} 小节`}
                   </small>
                 </span>
               </button>
@@ -203,13 +215,17 @@ export function Catalog({
         <Preview
           key={selected.song.id + String(selected.song.edited)}
           raw={selected.song}
+          pdf={selected.pdf}
+          settings={settings}
+          setBeatVolume={setBeatVolume}
+          suspended={suspended}
           resume={selected === current}
           notify={notify}
           reanalyze={selected.file ? reanalyze : undefined}
           initialSimple={initialSimple}
           numbers={numbers}
           numbered={numbered}
-          practice={(simple) => practice(selected, simple)}
+          practice={(simple, at) => practice(selected, simple, at)}
         />
       )}
     </main>
@@ -218,6 +234,10 @@ export function Catalog({
 
 function Preview({
   raw,
+  pdf,
+  settings,
+  setBeatVolume,
+  suspended,
   reanalyze,
   resume,
   notify,
@@ -227,24 +247,79 @@ function Preview({
   practice,
 }: {
   raw: Song;
+  pdf?: SourcePDF;
+  settings: Settings;
+  setBeatVolume: (volume: number) => void;
+  suspended: boolean;
   reanalyze?: () => void;
   resume: boolean;
   notify: (s: string) => void;
   initialSimple: boolean;
   numbers: boolean;
   numbered: (all: boolean) => void;
-  practice: (simple: boolean) => void;
+  practice: (simple: boolean, at?: number) => void;
 }) {
   const [simple, simplify] = useState(
     initialSimple && resume && raw.kind !== "旋律估计",
   );
   const song = useMemo(() => practiceVersion(raw, simple), [raw, simple]);
+  const [original, showOriginal] = useState(!!pdf);
+  const [position, report] = useState({
+    tick: 0,
+    playing: false,
+    countdown: 0,
+  });
+  const [player] = useState(() => new Player(report, notify));
+  const [speed, setSpeed] = useState(1);
+  const [tempo, setTempo] = useState(raw.bpm);
+  const [click, setClick] = useState(false);
+  const beatVolume = settings.beatVolume;
+  const playable = !!raw.bars.length;
   const pages = useMemo(() => paginate(song), [song]);
+  const total = original ? pdf!.pages.length : pages.length;
+  const barIndex = Math.floor(position.tick / 16);
+  const previewSettings: Settings = {
+    ...settings,
+    count: false,
+    loop: !playable,
+    start: 0,
+    end: 1,
+    mode: "吉他",
+    metronome: !playable || click,
+    speed,
+    beatVolume,
+  };
+  function toggle() {
+    if (position.playing) player.stop();
+    else if (playable) player.play(raw, previewSettings, position.tick);
+    else
+      player.play(
+        { ...raw, bpm: tempo, bars: [{ notes: [], changes: [] }] },
+        previewSettings,
+        0,
+      );
+  }
+  useEffect(
+    () => () => {
+      player.stop();
+    },
+    [player],
+  );
+  useEffect(() => {
+    if (suspended) player.stop();
+  }, [suspended, player]);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState("width");
   const [busy, setBusy] = useState(0);
   const area = useRef<HTMLDivElement>(null);
   const book = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (original && playable && position.playing) {
+      book.current
+        ?.querySelector(".source-bar.active")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [barIndex, original, playable, position.playing]);
 
   function go(n: number) {
     const target = book.current?.children[n - 1] as SVGSVGElement | undefined;
@@ -256,23 +331,37 @@ function Preview({
     setPage(n);
   }
   function trackPage() {
-    const viewport = area.current!,
-      first = book.current!.firstElementChild!;
-    const step = first.getBoundingClientRect().height + 18;
+    const viewport = area.current!;
+    const middle =
+      viewport.getBoundingClientRect().top + viewport.clientHeight / 2;
+    const i = Array.from(book.current!.children).findLastIndex(
+      (s) => s.getBoundingClientRect().top <= middle,
+    );
     setPage(
-      Math.min(
-        pages.length,
-        Math.floor(
-          (viewport.scrollTop + Math.min(step, viewport.clientHeight) * 0.5) /
-            step,
-        ) + 1,
-      ),
+      viewport.scrollTop < 10
+        ? 1
+        : viewport.scrollTop + viewport.clientHeight >=
+            viewport.scrollHeight - 1
+          ? total
+          : Math.max(1, i + 1),
     );
   }
   useEffect(() => {
     void loadPreviewFont().catch(() => notify("预览将改用系统字体。"));
   }, [notify]);
   async function download() {
+    if (original && pdf) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(
+        new Blob([pdf.file], { type: "application/pdf" }),
+      );
+      link.download = pdf.file.name.toLowerCase().endsWith(".pdf")
+        ? pdf.file.name
+        : `${song.title}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      return;
+    }
     const container = book.current!;
     setBusy(1);
     try {
@@ -298,8 +387,10 @@ function Preview({
       <header className="preview-head">
         <div className="preview-label">
           <FileText />
-          <h2>打印预览</h2>
-          <span>A4 纵向 · {pages.length} 页</span>
+          <h2>{original ? "PDF 原谱" : "打印预览"}</h2>
+          <span>
+            {original ? "本机文件" : "A4 纵向"} · {total} 页
+          </span>
         </div>
         <div className="actions">
           {reanalyze && (
@@ -311,11 +402,27 @@ function Preview({
               重新分析
             </button>
           )}
-          <button className="soft" onClick={() => practice(simple)}>
-            <Play />
-            {resume ? "继续练习" : "开始练习"}
-          </button>
-          <button className="print-btn" onClick={() => window.print()}>
+          {playable && (
+            <button
+              className="soft"
+              onClick={() =>
+                practice(
+                  original ? false : simple,
+                  original ? barIndex * 16 : undefined,
+                )
+              }
+            >
+              <Play />
+              {pdf ? "跟练与校订" : resume ? "继续练习" : "开始练习"}
+            </button>
+          )}
+          <button
+            className="print-btn"
+            onClick={() => {
+              player.stop();
+              window.print();
+            }}
+          >
             <Printer />
             打印
           </button>
@@ -325,25 +432,47 @@ function Preview({
             onClick={() => void download()}
           >
             <Download />
-            {busy ? `生成中 ${busy}/${pages.length}` : "下载 PDF"}
+            {busy
+              ? `生成中 ${busy}/${pages.length}`
+              : original
+                ? "下载原 PDF"
+                : "下载 PDF"}
           </button>
         </div>
       </header>
       <div className="page-tools">
         <div className="layout-select">
-          {raw.kind !== "旋律估计" ? (
+          {!playable ? (
+            "仅原谱 · 看谱练习"
+          ) : raw.kind !== "旋律估计" ? (
             <>
               <select
                 aria-label="打印版本"
                 disabled={!!busy}
-                value={simple ? "simple" : numbers ? "numbers" : "full"}
+                value={
+                  original
+                    ? "original"
+                    : simple
+                      ? "simple"
+                      : numbers
+                        ? "numbers"
+                        : "full"
+                }
                 onChange={(e) => {
+                  player.stop();
+                  showOriginal(e.target.value === "original");
+                  setPage(1);
+                  area.current!.scrollTo(0, 0);
+                  if (e.target.value === "original") return;
                   simplify(e.target.value === "simple");
                   if (e.target.value !== "simple")
                     numbered(e.target.value === "numbers");
                 }}
               >
-                <option value="full">完整六线谱 · ×</option>
+                {pdf && <option value="original">原文件 · PDF</option>}
+                <option value="full">
+                  {pdf ? "识别谱" : "完整六线谱"} · ×
+                </option>
                 <option value="numbers">全品位六线谱</option>
                 <option value="simple">简易扫弦</option>
               </select>
@@ -367,17 +496,17 @@ function Preview({
             value={page}
             onChange={(e) => go(+e.target.value)}
           >
-            {pages.map((_, i) => (
+            {Array.from({ length: total }, (_, i) => (
               <option value={i + 1} key={i}>
                 {i + 1}
               </option>
             ))}
           </select>
-          <span>/　{pages.length}</span>
+          <span>/　{total}</span>
           <button
             className="icon"
             aria-label="下一页"
-            disabled={page === pages.length}
+            disabled={page === total}
             onClick={() => go(page + 1)}
           >
             <ChevronRight />
@@ -417,6 +546,118 @@ function Preview({
           </button>
         </div>
       </div>
+      {original && pdf && (
+        <div className="pdf-practice">
+          <div>
+            <button className="primary" onClick={toggle}>
+              {position.playing ? (
+                <Pause />
+              ) : playable ? (
+                <Play />
+              ) : (
+                <Metronome />
+              )}
+              {position.playing ? "暂停" : playable ? "播放识别谱" : "开节拍器"}
+            </button>
+            {playable ? (
+              <>
+                <select
+                  value={speed}
+                  aria-label="原谱跟练速度"
+                  onChange={(e) => {
+                    setSpeed(+e.target.value);
+                    player.update({
+                      ...previewSettings,
+                      speed: +e.target.value,
+                    });
+                  }}
+                >
+                  {[0.5, 0.65, 0.75, 0.85, 1, 1.15, 1.25].map((n) => (
+                    <option value={n} key={n}>
+                      {n}×
+                    </option>
+                  ))}
+                </select>
+                <button
+                  title={`节拍器 · ${beatVolume}%`}
+                  aria-label="原谱节拍器"
+                  aria-pressed={click}
+                  onClick={() => {
+                    setClick(!click);
+                    player.update({ ...previewSettings, metronome: !click });
+                  }}
+                >
+                  <Metronome />
+                </button>
+                <b>
+                  {barIndex + 1} / {raw.bars.length} 小节
+                  {raw.bars[barIndex].uncertain ? " ?" : ""}
+                  {"　"}
+                  {chordAt(raw.bars[barIndex], position.tick % 16)}
+                </b>
+                <span>
+                  {raw.key !== "待核对"
+                    ? `1 = ${raw.key.replace("b", "♭")} · `
+                    : ""}
+                  {raw.bpm} BPM{!pdf.tempoRead && !raw.edited ? "（练习）" : ""}{" "}
+                  ·{" "}
+                  {raw.capo
+                    ? `夹 ${raw.capo} 品`
+                    : pdf.capoRead || raw.edited
+                      ? "不夹"
+                      : "夹位未识别"}
+                </span>
+              </>
+            ) : (
+              <>
+                <input
+                  type="range"
+                  min="40"
+                  max="220"
+                  value={tempo}
+                  aria-label="读谱练习速度"
+                  onChange={(e) => {
+                    const n = +e.target.value;
+                    setTempo(n);
+                    if (position.playing)
+                      player.play(
+                        { ...raw, bpm: n, bars: [{ notes: [], changes: [] }] },
+                        previewSettings,
+                        0,
+                      );
+                  }}
+                />
+                <b>{tempo} BPM</b>
+              </>
+            )}
+            {(!playable || click) && (
+              <label className="reader-gain">
+                节拍音量
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  aria-label="读谱节拍音量"
+                  value={beatVolume}
+                  onChange={(e) => {
+                    setBeatVolume(+e.target.value);
+                    player.update({
+                      ...previewSettings,
+                      beatVolume: +e.target.value,
+                    });
+                  }}
+                />
+                {beatVolume}%
+              </label>
+            )}
+          </div>
+          <small>
+            {playable
+              ? `点击小节定位 · 按页顺序试读，不展开反复、连音和特殊奏法。${pdf.boxes.some((b) => b.page === page - 1) ? "请对照原谱核对。" : "此页仅看谱。"}`
+              : "未可靠识别六线谱。原页已保留，可看谱跟拍，不生成模拟音符。"}
+          </small>
+        </div>
+      )}
       <div ref={area} className="viewport" onScroll={trackPage}>
         <div
           className="book"
@@ -430,9 +671,62 @@ function Preview({
                   : `${Number(zoom) * 11.2}px`,
           }}
         >
-          <Pages pages={pages} song={song} simple={simple} numbers={numbers} />
+          {original && pdf ? (
+            pdf.pages.map((blob, i) => (
+              <div className="sheet source-page" key={i}>
+                <PageImage blob={blob} page={i + 1} />
+                {pdf.boxes.map((b, j) => {
+                  if (b.page !== i) return null;
+                  const active = barIndex === j;
+                  const x = b.positions
+                    .filter(([t]) => t <= position.tick % 16)
+                    .at(-1)?.[1];
+                  return (
+                    <button
+                      key={j}
+                      aria-label={`原谱第 ${j + 1} 小节`}
+                      title={`从第 ${j + 1} 小节开始`}
+                      className={`source-bar${active ? " active" : ""}`}
+                      style={{
+                        left: b.left * 100 + "%",
+                        width: b.width * 100 + "%",
+                        top: b.top * 100 + "%",
+                        height: b.height * 100 + "%",
+                      }}
+                      onClick={() => player.seek(j * 16)}
+                    >
+                      {active && x !== undefined && (
+                        <i
+                          style={{ left: `${(100 * (x - b.left)) / b.width}%` }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))
+          ) : (
+            <Pages
+              pages={pages}
+              song={song}
+              simple={simple}
+              numbers={numbers}
+            />
+          )}
         </div>
       </div>
     </section>
   );
+}
+
+function PageImage({ blob, page }: { blob: Blob; page: number }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(blob);
+    ref.current!.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+  // A local raster, not a network resource suitable for an image optimizer.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img ref={ref} alt={`PDF 原谱第 ${page} 页`} />;
 }

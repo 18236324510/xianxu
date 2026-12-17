@@ -33,7 +33,7 @@ async function upgrade(browser: Browser, legacy: string, next: string) {
       await page.getByText("保存校订", { exact: true }).click();
       await page.getByText("85 BPM", { exact: true }).waitFor();
     }
-    await page.getByText("导入音频", { exact: true }).click();
+    await page.getByText(/^导入音频( \/ PDF)?$/).click();
     await page.locator("input[type=file]").setInputFiles({
       name: "旧版练习.wav",
       buffer: wav(),
@@ -52,11 +52,9 @@ async function upgrade(browser: Browser, legacy: string, next: string) {
     await updated.getByText("88 BPM", { exact: true }).waitFor();
     await updated.getByText("我的曲库", { exact: true }).click();
     if (hasPair) {
-      const old = updated
-        .locator('.track-info[title="故乡"]')
-        .filter({
-          hasText: oldEngine ? "自动编配 · 旧版" : "自动编配 · 已校订",
-        });
+      const old = updated.locator('.track-info[title="故乡"]').filter({
+        hasText: oldEngine ? "自动编配 · 旧版" : "自动编配 · 已校订",
+      });
       await old.click();
       await updated.getByText(/85 BPM/).waitFor();
       assert.equal(
@@ -379,7 +377,7 @@ async function verify() {
       );
     }
     if (process.argv[3]) {
-      await button("导入音频").click();
+      await button("导入音频 / PDF").click();
       await page.locator("input[type=file]").setInputFiles(process.argv[3]);
       await submit();
       assert.equal(await page.locator(".tag").innerText(), "自动编配");
@@ -413,7 +411,7 @@ async function verify() {
         console.log("音频重新导入与内置自动谱逐事件完全一致");
       }
     }
-    await button("导入音频").click();
+    await button("导入音频 / PDF").click();
     await page.locator("input[type=file]").setInputFiles({
       name: "交替节奏.wav",
       buffer: wav(false, mixedExample().pcm),
@@ -451,7 +449,7 @@ async function verify() {
     await button("继续练习").click();
     assert.deepEqual((await fretMarks(1)).slice(0, 2), ["2", "0"]);
     for (const single of [false, true]) {
-      await button("导入音频").click();
+      await button("导入音频 / PDF").click();
       if (single) await button("单音旋律").click();
       await page.locator("input[type=file]").setInputFiles({
         name: single ? "独奏.wav" : "独立和声.wav",

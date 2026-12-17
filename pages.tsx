@@ -76,11 +76,13 @@ export const Pages = memo(function Pages({
           ? "　·　谱上 × 按图拨弦，图上 × 不弹"
           : " · 全品位");
   const sub =
-    song.kind === "自动编配"
-      ? "? 表示建议核对 · 弹法为估计"
-      : song.kind === "旋律估计"
-        ? "单音旋律估计"
-        : "标准调弦  E A D G B E";
+    song.kind === "PDF 识谱"
+      ? "试读谱 · 不展开反复 · ? 请核对"
+      : song.kind === "自动编配"
+        ? "? 表示建议核对 · 弹法为估计"
+        : song.kind === "旋律估计"
+          ? "单音旋律估计"
+          : "标准调弦  E A D G B E";
   const title = shorten(song.title, 42);
   return pages.map((rows, i) => {
     const last = rows.at(-1)!;
@@ -110,7 +112,9 @@ export const Pages = memo(function Pages({
               {label}
             </text>
             <text x={70} y={175}>
-              1 = {song.key}　 4/4 拍　 {song.bpm} BPM
+              1 = {song.key}　 4/4 拍　{" "}
+              {song.kind === "PDF 识谱" ? "练习 " : ""}
+              {song.bpm} BPM
             </text>
             <text x={1050} y={175} textAnchor="end">
               标准调弦　 {song.capo ? `变调夹 ${song.capo} 品` : "不夹变调夹"}　{" "}

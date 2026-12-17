@@ -1,6 +1,11 @@
 // One tick is a sixteenth. Guitar strings are numbered high to low, frets relative to capo.
 export type Pick = [string: number, fret: number];
-export type Hit = { at: number; picks: Pick[]; sweep?: number };
+export type Hit = {
+  at: number;
+  picks: Pick[];
+  sweep?: number;
+  treble?: number;
+};
 export const sweepDelay = 0.011;
 export type Change = [tick: number, chord: string];
 export type Bar = {
@@ -8,11 +13,13 @@ export type Bar = {
   notes: Hit[];
   voice?: { at: number; n: string; low: boolean; word: string }[];
   uncertain?: boolean;
+  ticks?: number;
 };
 export type Song = {
   id: string;
   title: string;
-  kind: "参考校订" | "自动编配" | "旋律估计" | "入门练习";
+  kind:
+    "参考校订" | "自动编配" | "旋律估计" | "入门练习" | "PDF 识谱" | "PDF 原谱";
   bpm: number;
   offset: number;
   capo: number;
@@ -104,7 +111,7 @@ export function sounded(hit: Hit, chord: string): Pick[] {
   const frets = shapes[chord]?.[0] ?? "xxxxxx";
   if (hit.sweep) {
     const list: Pick[] = [];
-    for (let s = Math.abs(hit.sweep); s >= 1; s--)
+    for (let s = Math.abs(hit.sweep); s >= (hit.treble ?? 1); s--)
       if (frets[6 - s] !== "x") list.push([s, +frets[6 - s]]);
     return hit.sweep < 0 ? list.reverse() : list;
   }
@@ -139,9 +146,41 @@ export function practiceVersion(song: Song, simple: boolean): Song {
   return {
     ...song,
     bars: song.bars.map((bar) =>
-      bar.changes.length ? { ...bar, notes: arrange(bar.changes, true) } : bar,
+      bar.changes.length
+        ? {
+            ...bar,
+            notes: arrange(bar.changes, true).filter(
+              (h) => h.at < (bar.ticks ?? 16),
+            ),
+          }
+        : bar,
     ),
   };
+}
+// The editor and cursor use 16 storage slots per measure. A printed pickup or
+// a shorter measure must not create phantom beats in playback or MIDI.
+export function timeline(song: Song) {
+  const starts = [0];
+  for (const b of song.bars) starts.push(starts.at(-1)! + (b.ticks ?? 16));
+  const length = starts.at(-1)!;
+  function elapsed(slot: number) {
+    const i = Math.floor(slot / 16);
+    return i >= song.bars.length
+      ? length
+      : starts[i] + Math.min(slot % 16, song.bars[i].ticks ?? 16);
+  }
+  function slot(elapsed: number) {
+    if (elapsed < 0) return elapsed;
+    let lo = 0,
+      hi = starts.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid] <= elapsed) lo = mid;
+      else hi = mid;
+    }
+    return lo * 16 + elapsed - starts[lo];
+  }
+  return { elapsed, slot, length };
 }
 export const lesson: Song = {
   id: "lesson",

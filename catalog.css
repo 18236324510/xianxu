@@ -313,6 +313,88 @@ main.catalog.frame {
 .sheet .measure > text {
   font-size: 13px;
 }
+.pdf-practice {
+  background: #f6fbf8;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--green);
+}
+.pdf-practice > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pdf-practice small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+  margin-top: 7px;
+}
+.pdf-practice button,
+.pdf-practice select {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border-radius: 8px;
+  padding: 0 11px;
+  border: 1px solid #ccdcd4;
+}
+.pdf-practice button:not(.primary),
+.pdf-practice select {
+  background: white;
+  color: inherit;
+}
+.pdf-practice button[aria-pressed="true"] {
+  background: #d8eee2;
+}
+.pdf-practice svg {
+  width: 16px;
+}
+.pdf-practice span {
+  margin-left: auto;
+  color: var(--sub);
+}
+.reader-gain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.reader-gain input {
+  width: 82px;
+}
+.source-page {
+  position: relative;
+}
+.source-page img {
+  width: 100%;
+  display: block;
+  object-fit: contain;
+}
+.source-bar {
+  position: absolute;
+  display: block;
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0;
+}
+.source-bar.active,
+.source-bar:hover {
+  background: #26b27f20;
+  outline: 1.5px solid #319772;
+}
+.source-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: #eb883cb5;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
 @media (max-width: 1200px) {
   main.catalog.frame {
     grid-template-columns: 280px minmax(0, 1fr);
@@ -395,6 +477,8 @@ main.catalog.frame {
     scrollbar-gutter: auto;
   }
   .in-catalog .shelf,
+  .in-catalog .pdf-practice,
+  .in-catalog .source-bar,
   .in-catalog .preview-head,
   .in-catalog .page-tools,
   .in-catalog dialog {
@@ -406,6 +490,9 @@ main.catalog.frame {
     box-shadow: none;
     break-inside: avoid;
     print-color-adjust: exact;
+  }
+  .in-catalog .source-page img {
+    height: 100%;
   }
   .in-catalog .sheet + .sheet {
     margin: 0;

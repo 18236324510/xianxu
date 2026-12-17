@@ -41,6 +41,7 @@ import {
 } from "./audio";
 import {
   practiceVersion,
+  timeline,
   chordAt,
   clock,
   root,
@@ -102,7 +103,7 @@ function Compare({ other, open }: { other: Entry; open: () => void }) {
   );
 }
 const titles = {
-  import: "导入音频制谱",
+  import: "导入曲谱与音频",
   reanalyze: "重新分析录音",
   chords: "和弦库",
   tuner: "标准调音",
@@ -180,18 +181,18 @@ function Wave({
   percent: number;
   seek: (n: number) => void;
 }) {
-  const path = useMemo(
-    () =>
-      Array.from({ length: 280 }, (_, i) => {
-        const bar = song.bars[Math.floor((i * song.bars.length) / 280)];
-        const level =
-          song.peaks?.[Math.floor((i * song.peaks.length) / 280)] ??
-          bar.notes.length * (4 + 3 * Math.abs(Math.cos(i * 2.5)));
-        const h = Math.max(1, Math.min(16, level * 0.155));
-        return `M${i * 4 + 2} ${17 - h}v${h * 2}`;
-      }).join(""),
-    [song],
-  );
+  const path = useMemo(() => {
+    const grid = timeline(song);
+    return Array.from({ length: 280 }, (_, i) => {
+      const bar =
+        song.bars[Math.floor(grid.slot((i * grid.length) / 280) / 16)];
+      const level =
+        song.peaks?.[Math.floor((i * song.peaks.length) / 280)] ??
+        bar.notes.length * (4 + 3 * Math.abs(Math.cos(i * 2.5)));
+      const h = Math.max(1, Math.min(16, level * 0.155));
+      return `M${i * 4 + 2} ${17 - h}v${h * 2}`;
+    }).join("");
+  }, [song]);
   return (
     <div className="wave">
       <svg viewBox="0 0 1120 34" preserveAspectRatio="none">
@@ -248,6 +249,7 @@ function App() {
   const song = useMemo(() => practiceVersion(raw, simple), [raw, simple]);
   const { bars, bpm, capo, sections } = song;
   const length = bars.length * 16;
+  const grid = useMemo(() => timeline(song), [song]);
   const { playing, countdown } = position;
   const tick = Math.min(length - 0.001, Math.max(0, position.tick)),
     index = Math.floor(tick / 16),
@@ -285,8 +287,9 @@ function App() {
     else history.pushState(null, "", hash);
     setRoute(hash);
   }
-  function practice(next: Entry, asSimple: boolean) {
-    if (next !== entry) choose(next);
+  function practice(next: Entry, asSimple: boolean, at?: number) {
+    if (next !== entry) choose(next, at);
+    else if (at !== undefined) seek(at);
     simplify(asSimple);
     history.pushState(null, "", "#practice");
     setRoute("#practice");
@@ -336,7 +339,12 @@ function App() {
   }, [section, inCatalog]);
   const seek = useCallback(
     (t: number) => {
-      t = Math.max(0, Math.min(length - 1, t));
+      t = grid.slot(
+        Math.min(
+          grid.length - 1,
+          grid.elapsed(Math.max(0, Math.min(length - 1, t))),
+        ),
+      );
       if (
         settings.loop &&
         (t < settings.start * 16 || t >= settings.end * 16)
@@ -351,7 +359,7 @@ function App() {
         ?.closest(".line");
       target?.scrollIntoView({ block: "nearest" });
     },
-    [player, length, settings],
+    [player, length, grid, settings],
   );
   function toggle() {
     if (playing) player.stop();
@@ -429,14 +437,16 @@ function App() {
       setEntry(next);
       setPanel(null);
       simplify(false);
-    } else if (inCatalog) openCatalog(next);
+    } else if (inCatalog || next.pdf) openCatalog(next);
     else choose(next);
     try {
       await library(next);
       notify(
         edited
           ? "已保存校订"
-          : `已生成 ${next.song.bars.length} 小节，已存入本机曲库。${next.song.linkOnly ? "分享音轨仅本次可用。" : ""}`,
+          : next.pdf
+            ? `原谱 ${next.pdf.pages.length} 页已存入本机曲库。`
+            : `已生成 ${next.song.bars.length} 小节，已存入本机曲库。${next.song.linkOnly ? "分享音轨仅本次可用。" : ""}`,
       );
     } catch {
       notify("已打开乐谱，但本机存储失败。请在关闭前导出。");
@@ -450,9 +460,11 @@ function App() {
           ? "恢复内置版本，放弃所有校订？"
           : e.song.linkOnly
             ? "从本机删除这份分享谱及校订？"
-            : e.file
-              ? "从本机删除这首曲子和音频？"
-              : "删除本机保存的这份旧版校订谱？此操作不可撤销。",
+            : e.pdf
+              ? "从本机删除这份 PDF、识别谱和校订？"
+              : e.file
+                ? "从本机删除这首曲子和音频？"
+                : "删除本机保存的这份旧版校订谱？此操作不可撤销。",
       )
     )
       return;
@@ -465,7 +477,10 @@ function App() {
     setEntries((all) =>
       all.flatMap((v) => (v === e ? (original ? [original] : []) : [v])),
     );
-    const fallback = original ?? entries.find((v) => v !== e) ?? originals[0];
+    const fallback =
+      original ??
+      entries.find((v) => v !== e && v.song.bars.length) ??
+      originals[0];
     if (e === entry) choose(fallback);
     if (e === selected) openCatalog(fallback);
   }
@@ -529,7 +544,7 @@ function App() {
           </button>
           <button className="primary" onClick={() => show("import")}>
             <Plus />
-            导入音频
+            导入音频 / PDF
           </button>
         </div>
       </nav>
@@ -541,6 +556,9 @@ function App() {
           selected={selected}
           select={openCatalog}
           practice={practice}
+          settings={settings}
+          setBeatVolume={(beatVolume) => change({ beatVolume })}
+          suspended={!!panel}
           remove={remove}
           reanalyze={() => {
             const file = selected.file;
@@ -577,6 +595,7 @@ function App() {
                     <span>4/4 拍</span>
                     <span>
                       <Music2 />
+                      {entry.pdf ? "练习 " : ""}
                       {Math.round(bpm)} BPM
                     </span>
                     <span>
@@ -870,13 +889,13 @@ function App() {
           <footer>
             <div className="frame">
               <div className="progress">
-                <time>{clock((tick * 15) / bpm)}</time>
+                <time>{clock((grid.elapsed(tick) * 15) / bpm)}</time>
                 <Wave
                   song={song}
-                  percent={(tick / length) * 100}
-                  seek={(p) => seek((p / 100) * length)}
+                  percent={(grid.elapsed(tick) / grid.length) * 100}
+                  seek={(p) => seek(grid.slot((p / 100) * grid.length))}
                 />
-                <time>{clock((length * 15) / bpm)}</time>
+                <time>{clock((grid.length * 15) / bpm)}</time>
               </div>
               <div className="transport">
                 <div className="left">
@@ -897,7 +916,7 @@ function App() {
                     第 <b>{index + 1}</b> / {bars.length} 小节
                   </span>
                   <div className="beats">
-                    {[0, 1, 2, 3].map((n) => (
+                    {[0, 1, 2, 3].slice(0, (bar.ticks ?? 16) / 4).map((n) => (
                       <i
                         className={Math.floor(local / 4) === n ? "now" : ""}
                         key={n}
@@ -1028,6 +1047,11 @@ function App() {
               </p>
               <h4>回到练习</h4>
               <p>
+                导入 PDF
+                后，点原谱小节可定位，点「播放识别谱」听合成吉他。「跟练与校订」支持循环、改速度与夹位。不能可靠识别的页面仍可手动翻页、开节拍器练习。选择「原文件
+                · PDF」可下载未改动的原件。
+              </p>
+              <p>
                 右上方的练习按钮打开正在预览的曲目。顶部「练习室」则返回之前的曲目和位置。
               </p>
             </>
@@ -1081,18 +1105,21 @@ function App() {
           {panel === "about" && (
             <>
               <h4>
-                {raw.kind} · {bpm} BPM · 起拍 {raw.offset.toFixed(3)} 秒
+                {raw.kind} · {bpm} BPM ·{" "}
+                {entry.pdf ? "练习速度" : `起拍 ${raw.offset.toFixed(3)} 秒`}
               </h4>
               <p>
-                {raw.kind === "参考校订"
-                  ? "按提供的 5 页弹唱谱提取和弦、节奏、简谱和歌词，结合录音校准起拍与速度。扫弦按和弦展开，简谱仅供跟唱。不是自动扒出的原声分轨。"
-                  : raw.kind === "自动编配"
-                    ? raw.rhythmVersion
-                      ? "从音频估计速度、和弦、低音与十六分起音，按可弹指法编配分解、双音和扫弦。扫弦方向和弦品是估计，可能混入人声、鼓或贝斯。? 表示建议核对和声或节奏。"
-                      : "旧版谱使用固定分解节奏。可在曲库选中导入曲，点「重新分析」另存新版，原谱和校订会保留。"
-                    : raw.kind === "旋律估计"
-                      ? "按单音基频估计，按十六分音符量化后映射到吉他指板，不识别和声与演奏技法。"
-                      : "原创四和弦练习。先熟悉分解和弦，再练上下扫弦。"}
+                {entry.pdf
+                  ? "从 PDF 六线谱图像试读，按纸面顺序演奏已识别部分。反复、连音与特殊奏法不展开；? 提示重点核对。点「打开曲库」可回看原谱，校订不改原文件。"
+                  : raw.kind === "参考校订"
+                    ? "按提供的 5 页弹唱谱提取和弦、节奏、简谱和歌词，结合录音校准起拍与速度。扫弦按和弦展开，简谱仅供跟唱。不是自动扒出的原声分轨。"
+                    : raw.kind === "自动编配"
+                      ? raw.rhythmVersion
+                        ? "从音频估计速度、和弦、低音与十六分起音，按可弹指法编配分解、双音和扫弦。扫弦方向和弦品是估计，可能混入人声、鼓或贝斯。? 表示建议核对和声或节奏。"
+                        : "旧版谱使用固定分解节奏。可在曲库选中导入曲，点「重新分析」另存新版，原谱和校订会保留。"
+                      : raw.kind === "旋律估计"
+                        ? "按单音基频估计，按十六分音符量化后映射到吉他指板，不识别和声与演奏技法。"
+                        : "原创四和弦练习。先熟悉分解和弦，再练上下扫弦。"}
               </p>
               {raw.linkOnly && (
                 <p>

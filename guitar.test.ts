@@ -11,12 +11,46 @@ import {
   shapes,
   sounded,
   tabMark,
+  timeline,
+  practiceVersion,
   tuning,
   type Bar,
 } from "./music";
 import { paginate } from "./pages";
 import { bounded, official, pasted, allowedMedia } from "./share";
 import { resolveShare } from "./resolve";
+
+test("short PDF measures use real beat lengths and partial sweeps respect both endpoints", () => {
+  const song = {
+    ...lesson,
+    bars: [
+      { ...lesson.bars[0], ticks: 8 },
+      lesson.bars[1],
+      { ...lesson.bars[2], ticks: 8 },
+    ],
+  };
+  const grid = timeline(song);
+  assert.equal(grid.length, 32);
+  assert.equal(grid.elapsed(16), 8);
+  assert.equal(grid.slot(8), 16);
+  assert.equal(grid.elapsed(48), 32);
+  for (let i = 0; i < 32; i += 0.25)
+    assert.equal(grid.elapsed(grid.slot(i)), i);
+  assert.deepEqual(
+    practiceVersion(song, true).bars[0].notes.map((n) => n.at),
+    [0, 4],
+  );
+  assert.deepEqual(sounded({ at: 0, picks: [], sweep: 6, treble: 3 }, "Am"), [
+    [5, 0],
+    [4, 2],
+    [3, 2],
+  ]);
+  assert.deepEqual(sounded({ at: 0, picks: [], sweep: -5, treble: 3 }, "C"), [
+    [3, 0],
+    [4, 2],
+    [5, 3],
+  ]);
+});
 
 test("only canonical official links leave the pasted message", () => {
   assert.deepEqual(
