@@ -21,6 +21,8 @@ export type Song = {
   sections: Change[];
   peaks?: number[];
   recording?: string;
+  // Public share audio is only available for the current open session.
+  linkOnly?: boolean;
   edited?: boolean;
   rhythmVersion?: number;
 };

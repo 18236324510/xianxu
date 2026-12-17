@@ -1,11 +1,28 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
-import { AudioLines, FileMusic, Mic, Upload, Volume2, X } from "lucide-react";
+import {
+  AudioLines,
+  FileMusic,
+  Mic,
+  Upload,
+  Volume2,
+  X,
+  Link2,
+  AppWindow,
+  ArrowUpRight,
+  ShieldCheck,
+  Square,
+  LoaderCircle,
+  CheckCircle2,
+} from "lucide-react";
 import { pitch, type Options } from "./analyze";
 import { decode } from "./decode";
+import { audioTrack, captureTab, fromFile, fromLink } from "./media";
+import { pasted } from "./share";
 import { audition, sound, standard } from "./audio";
 import {
   arrange,
   chordAt,
+  clock,
   hz,
   pitchName,
   shapes,
@@ -62,39 +79,110 @@ export function Importer({
   again,
   done,
 }: {
-  initial?: File;
+  initial?: File | string;
   again?: Song;
   done: (e: Entry) => void;
 }) {
-  const [file, setFile] = useState(initial),
+  const [file, setFile] = useState(
+      typeof initial === "string" ? undefined : initial,
+    ),
     [progress, setProgress] = useState(-1);
+  const [source, setSource] = useState<"file" | "link" | "tab">(
+    typeof initial === "string" ? "link" : "file",
+  );
+  const [text, write] = useState(typeof initial === "string" ? initial : "");
+  const link = pasted(text);
+  const [status, report] = useState("");
+  const [stop, setStop] = useState<null | (() => void)>(null);
+  const [[seconds, level], meter] = useState([0, 0]);
   const [melody, setMelody] = useState(again?.kind === "旋律估计"),
     [error, setError] = useState("");
   const worker = useRef<Worker | null>(null),
-    cancelled = useRef(false);
-  useEffect(
-    () => () => {
-      cancelled.current = true;
+    task = useRef<AbortController | null>(null);
+  useEffect(() => {
+    function cancel() {
+      task.current?.abort();
       worker.current?.terminate();
-    },
-    [],
-  );
+    }
+    window.addEventListener("pagehide", cancel);
+    return () => {
+      window.removeEventListener("pagehide", cancel);
+      cancel();
+    };
+  }, []);
+  function switchTo(mode: typeof source) {
+    setSource(mode);
+    setError("");
+  }
+  useEffect(() => {
+    if (again || source !== "file" || progress >= 0) return;
+    function paste(e: ClipboardEvent) {
+      if (e.target instanceof HTMLInputElement) return;
+      const value = e.clipboardData?.getData("text/plain").slice(0, 4096);
+      if (value && pasted(value)) {
+        e.preventDefault();
+        write(value);
+        setSource("link");
+        setError("");
+      }
+    }
+    window.addEventListener("paste", paste);
+    return () => window.removeEventListener("paste", paste);
+  }, [source, progress, again]);
   function fail(reason: string) {
     setProgress(-1);
     setError(reason);
     worker.current?.terminate();
   }
   async function start(data: FormData) {
-    if (!file) return;
+    if (
+      progress >= 0 ||
+      (source === "file" && !file) ||
+      (source === "link" && !link)
+    )
+      return;
     setError("");
     setProgress(0);
-    cancelled.current = false;
+    const controller = new AbortController();
+    task.current = controller;
+    const { signal } = controller;
     const options: Options = { melody };
     for (const k of ["bpm", "offset", "capo"] as const)
       if (data.get(k)) options[k] = Number(data.get(k));
     try {
-      const { pcm, side } = await decode(file, melody);
-      if (cancelled.current) return;
+      let input: File;
+      if (source === "tab") {
+        report("请选择浏览器标签页并勾选共享音频…");
+        meter([0, 0]);
+        const blob = await captureTab(
+          signal,
+          (fn) => setStop(() => fn),
+          (s, v) => meter([s, v]),
+        );
+        signal.throwIfAborted();
+        setStop(null);
+        report("正在提取共享音轨…");
+        input = await audioTrack(
+          blob,
+          `标签页录音 · ${new Date().toLocaleString("zh-CN", { hour12: false }).replaceAll("/", "-").replaceAll(":", "-")}`,
+        );
+      } else if (source === "link") {
+        const timeout = window.setTimeout(
+          () => controller.abort("timeout"),
+          45000,
+        );
+        try {
+          input = await fromLink(link!, signal, report);
+        } finally {
+          clearTimeout(timeout);
+        }
+      } else {
+        report("正在解码音轨…");
+        input = await fromFile(file!);
+      }
+      signal.throwIfAborted();
+      const { pcm, side } = await decode(input, melody);
+      signal.throwIfAborted();
       const url = URL.createObjectURL(
         new Blob([document.getElementById("worker")!.textContent!], {
           type: "text/javascript",
@@ -104,6 +192,7 @@ export function Importer({
       URL.revokeObjectURL(url);
       w.onerror = () => fail("转谱进程启动失败，请使用新版 Chrome 或 Edge。");
       w.onmessage = ({ data }) => {
+        if (signal.aborted) return;
         if (data.error) return fail(data.error);
         if (!data.song) return setProgress(Math.max(1, data.progress));
         w.terminate();
@@ -112,11 +201,12 @@ export function Importer({
             ...data.song,
             title: again
               ? `${again.title.replace(/ · 重析$/, "")} · 重析`
-              : file.name.replace(/\.[^.]+$/, ""),
+              : input.name.replace(/\.[^.]+$/, ""),
             id: crypto.randomUUID(),
             recording: "local",
+            linkOnly: source === "link" || again?.linkOnly,
           },
-          file,
+          file: input,
         });
       };
       w.postMessage(
@@ -124,12 +214,16 @@ export function Importer({
         side ? [pcm.buffer, side.buffer] : [pcm.buffer],
       );
     } catch (e) {
-      if (!cancelled.current)
-        fail(
-          e instanceof Error && !(e instanceof DOMException)
-            ? e.message
-            : "无法解码此音频，请换用新版 Chrome / Edge，或转为 WAV、MP3 再试。",
-        );
+      if (signal.aborted && signal.reason !== "timeout") return;
+      setStop(null);
+      if (signal.aborted) return fail("读取超时，请稍后重试或使用本地文件。");
+      if (e instanceof TypeError && source === "link")
+        return fail("无法直读。请检查网络，或在官方允许时共享标签页声音。");
+      fail(
+        e instanceof Error && !(e instanceof DOMException)
+          ? e.message
+          : "无法解码此音轨，请使用新版 Chrome / Edge，或转为 WAV、MP3 再试。",
+      );
     }
   }
   return (
@@ -140,11 +234,102 @@ export function Importer({
       }}
     >
       <fieldset disabled={progress >= 0}>
+        {!again && (
+          <div className="source-choices">
+            <button
+              type="button"
+              aria-pressed={source === "file"}
+              onClick={() => switchTo("file")}
+            >
+              <FileMusic />
+              本地文件
+            </button>
+            <button
+              type="button"
+              aria-pressed={source === "link"}
+              onClick={() => switchTo("link")}
+            >
+              <Link2 />
+              分享链接
+            </button>
+            <button
+              type="button"
+              aria-pressed={source === "tab"}
+              onClick={() => switchTo("tab")}
+            >
+              <AppWindow />
+              标签页声音
+            </button>
+          </div>
+        )}
         {again ? (
           <p>
             根据「{again.title}
             」的本机录音另存一份新谱。原谱和个人校订都会保留，不会用于推断新谱。
           </p>
+        ) : source === "link" ? (
+          <div className="share-input">
+            <textarea
+              rows={3}
+              maxLength={4096}
+              aria-label="分享文案或链接"
+              value={text}
+              onChange={(e) => {
+                write(e.target.value);
+                setError("");
+              }}
+              placeholder="粘贴抖音或汽水音乐的整段分享文案，也可以只粘贴链接"
+            />
+            <div className="link-check">
+              {link ? (
+                <>
+                  <b>
+                    <CheckCircle2 />
+                    {link.platform} · 已识别链接
+                  </b>
+                  <a href={link.url} target="_blank" rel="noopener noreferrer">
+                    打开官方页
+                    <ArrowUpRight />
+                  </a>
+                </>
+              ) : text.trim() ? (
+                <span>没有找到支持的官方 HTTPS 分享链接</span>
+              ) : (
+                <span>自动识别文案中的官方链接</span>
+              )}
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => switchTo("tab")}
+              >
+                改用标签页声音
+              </button>
+            </div>
+            <small>
+              {link?.platform === "汽水音乐"
+                ? "只读取公开试听，不是整曲。"
+                : "仅支持公开可读的作品或试听。"}
+              点击制谱后联网，仅向弦序发送官方链接，曲库只保存乐谱。
+            </small>
+          </div>
+        ) : source === "tab" ? (
+          <div className="share-guide">
+            <b>只采集你选定的标签页声音</b>
+            {link && (
+              <a href={link.url} target="_blank" rel="noopener noreferrer">
+                打开{link.platform}
+                <ArrowUpRight />
+              </a>
+            )}
+            <ol>
+              <li>在另一标签页打开有权使用的音频或视频，暂停在起点。</li>
+              <li>点击下方开始，选择该标签页并勾选「同时分享标签页音频」。</li>
+              <li>播放后回到弦序，点「停止并制谱」。最长 15 分钟。</li>
+            </ol>
+            <small>
+              不录画面或麦克风。仅用于获授权的内容，不适用于受保护的音频。
+            </small>
+          </div>
         ) : (
           <label
             className="drop"
@@ -152,19 +337,27 @@ export function Importer({
             onDrop={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (progress < 0) setFile(e.dataTransfer.files[0]);
+              if (progress < 0) {
+                setFile(e.dataTransfer.files[0]);
+                setError("");
+              }
             }}
           >
             <input
               type="file"
               hidden
-              accept="audio/*,.m4a,.wav,.mp3,.flac"
-              onChange={(e) => setFile(e.target.files?.[0])}
+              accept="audio/*,video/*,.m4a,.wav,.mp3,.flac,.mp4,.mov,.webm,.mkv"
+              onChange={(e) => {
+                setFile(e.target.files?.[0]);
+                setError("");
+              }}
             />
             {file ? <FileMusic /> : <Upload />}
-            <b>{file?.name ?? "拖入音频，或点击选择文件"}</b>
+            <b>{file?.name ?? "拖入音视频、点击选文件，或粘贴分享链接"}</b>
             <small>
-              {file ? "点击可更换文件" : "MP3、WAV、M4A、FLAC · 最长 15 分钟"}
+              {file
+                ? "点击可更换文件"
+                : "MP3、WAV、M4A、FLAC、MP4、WebM · 100 MB 内"}
             </small>
           </label>
         )}
@@ -223,19 +416,54 @@ export function Importer({
             />
           </label>
         </div>
-        <p>按 4/4 拍生成。文件仅在本机分析和保存。</p>
+        <div className="local-only">
+          <ShieldCheck />
+          本机分析 · 4/4 拍 · 最长 15 分钟
+          {source === "file"
+            ? " · 视频只保存音轨"
+            : source === "link"
+              ? " · 仅限获授权使用"
+              : ""}
+        </div>
         {error && <p role="alert">{error}</p>}
-        <button className="primary full" disabled={!file}>
-          <AudioLines />
-          {progress < 0
-            ? again
-              ? "生成并另存新谱"
-              : "生成吉他谱"
-            : progress === 0
-              ? "正在解码…"
-              : `正在分析 ${progress}%`}
-        </button>
+        {!stop && (
+          <button
+            className="primary full"
+            disabled={
+              source === "file" ? !file : source === "link" ? !link : false
+            }
+          >
+            {progress >= 0 ? (
+              <LoaderCircle className="turning" />
+            ) : (
+              <AudioLines />
+            )}
+            {progress < 0
+              ? again
+                ? "生成并另存新谱"
+                : source === "tab"
+                  ? "选择标签页并开始录音"
+                  : source === "link"
+                    ? link?.platform === "汽水音乐"
+                      ? "读取试听并制谱"
+                      : "读取分享并制谱"
+                    : "生成吉他谱"
+              : progress === 0
+                ? status
+                : `正在分析 ${progress}%`}
+          </button>
+        )}
       </fieldset>
+      {stop && (
+        <div className="capture-live">
+          <b>录音中　{clock(seconds)}</b>
+          <meter aria-label="音频电平" value={level} />
+          <button type="button" onClick={stop}>
+            <Square />
+            停止并制谱
+          </button>
+        </div>
+      )}
     </form>
   );
 }

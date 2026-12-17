@@ -82,13 +82,13 @@ export function Catalog({
   const [filter, setFilter] = useState("全部");
   function matches(text: string, category: string) {
     return entries.filter(
-      ({ song, file }) =>
+      ({ song }) =>
         (category === "全部" ||
           (category === "已导入"
-            ? file
+            ? !restorable.has(song.id)
             : category === "已校订"
               ? song.edited
-              : !file)) &&
+              : restorable.has(song.id))) &&
         `${song.title} ${version(song)}`
           .toLowerCase()
           .includes(text.trim().toLowerCase()),
@@ -158,7 +158,7 @@ export function Catalog({
                   </small>
                 </span>
               </button>
-              {e.file || e.song.edited ? (
+              {!restorable.has(e.song.id) || e.song.edited ? (
                 <button
                   className="icon"
                   aria-label={restorable.has(e.song.id) ? "恢复" : "删除"}

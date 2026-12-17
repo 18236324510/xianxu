@@ -766,6 +766,122 @@ dialog::backdrop {
 .inside [role="alert"] {
   color: #aa4a26;
 }
+.source-choices,
+.link-check,
+.link-check b,
+.capture-live,
+.local-only,
+.share-input a,
+.share-guide a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.source-choices {
+  border-bottom: 1px solid var(--line);
+  margin: -5px 0 16px;
+}
+.source-choices button {
+  flex: 1;
+  color: var(--sub);
+  border-radius: 8px 8px 0 0;
+  border-bottom: 2px solid transparent;
+  padding: 11px 6px;
+}
+.source-choices [aria-pressed="true"] {
+  border-color: var(--green);
+  color: var(--green);
+  font-weight: 650;
+  background: #f3f9f5;
+}
+.share-input textarea {
+  width: 100%;
+  display: block;
+  resize: vertical;
+  padding: 12px 14px;
+  border: 1px solid #adccba;
+  border-radius: 12px;
+  font: inherit;
+  line-height: 1.6;
+  color: var(--ink);
+  background: #fbfdfb;
+}
+.link-check {
+  min-height: 38px;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.link-check b,
+.share-input a,
+.share-guide a {
+  color: var(--green);
+  text-decoration: none;
+}
+.share-input a:hover,
+.share-guide a:hover {
+  text-decoration: underline;
+}
+.link-check .quiet {
+  margin-left: auto;
+  padding-right: 0;
+}
+.share-guide {
+  background: #f5f9f6;
+  border-radius: 12px;
+  padding: 15px 17px;
+}
+.share-guide a {
+  float: right;
+  font-size: 13px;
+}
+.share-guide ol {
+  margin: 9px 0;
+  padding-left: 18px;
+  color: #486455;
+  font-size: 13px;
+  line-height: 1.95;
+}
+.local-only,
+.share-input small,
+.share-guide small {
+  font-size: 12px;
+  color: #62756b;
+  line-height: 1.65;
+}
+.local-only .lucide,
+.link-check .lucide,
+.share-guide .lucide {
+  width: 15px;
+  height: 15px;
+}
+.capture-live {
+  margin-top: 12px;
+  justify-content: space-between;
+  color: #a33925;
+  font-variant-numeric: tabular-nums;
+}
+.capture-live meter {
+  width: 32%;
+}
+.capture-live button {
+  background: #ad3928;
+  color: white;
+  padding: 12px 17px;
+}
+.capture-live svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+.turning {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .full {
   width: 100%;
   margin-top: 12px;

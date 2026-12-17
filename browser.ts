@@ -21,6 +21,10 @@ async function upgrade(browser: Browser, legacy: string, next: string) {
     await page.getByText("保存校订", { exact: true }).click();
     await page.getByText("已保存校订", { exact: true }).waitFor();
     const hasPair = (await page.locator("h1").innerText()) === "故乡";
+    const oldEngine =
+      hasPair &&
+      !JSON.parse((await page.locator("#library").textContent())!)[1]
+        .rhythmVersion;
     if (hasPair) {
       await page.getByRole("button", { name: "已校订", exact: true }).click();
       await page.locator(".compare button").click();
@@ -50,18 +54,22 @@ async function upgrade(browser: Browser, legacy: string, next: string) {
     if (hasPair) {
       const old = updated
         .locator('.track-info[title="故乡"]')
-        .filter({ hasText: "自动编配 · 旧版" });
+        .filter({
+          hasText: oldEngine ? "自动编配 · 旧版" : "自动编配 · 已校订",
+        });
       await old.click();
       await updated.getByText(/85 BPM/).waitFor();
       assert.equal(
         await updated.locator(".chosen [aria-label=恢复]").count(),
-        0,
+        oldEngine ? 0 : 1,
       );
-      await updated
-        .locator(".track-info")
-        .filter({ hasText: "自动编配 · 92 小节" })
-        .click();
-      await updated.getByText(/71\.03 BPM/).waitFor();
+      if (oldEngine) {
+        await updated
+          .locator(".track-info")
+          .filter({ hasText: "自动编配 · 92 小节" })
+          .click();
+        await updated.getByText(/71\.03 BPM/).waitFor();
+      }
     }
     await updated.getByText("旧版练习", { exact: true }).click();
     await updated.getByText("重新分析", { exact: true }).click();

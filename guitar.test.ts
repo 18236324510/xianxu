@@ -15,6 +15,127 @@ import {
   type Bar,
 } from "./music";
 import { paginate } from "./pages";
+import { bounded, official, pasted, allowedMedia } from "./share";
+import { resolveShare } from "./resolve";
+
+test("only canonical official links leave the pasted message", () => {
+  assert.deepEqual(
+    pasted(
+      "1.23 复制打开抖音 [作品](https://v.douyin.com/TestOne/?extra=unused) :2pm 01/02",
+    ),
+    { platform: "抖音", url: "https://v.douyin.com/TestOne/" },
+  );
+  assert.deepEqual(
+    pasted("《练习》@汽水音乐 [练习](https://qishui.douyin.com/s/TestTwo/)"),
+    { platform: "汽水音乐", url: "https://qishui.douyin.com/s/TestTwo/" },
+  );
+  assert.equal(
+    official(
+      "https://music.douyin.com/qishui/share/track?abc=x&track_id=123456&sec_sharer_id=z",
+    )?.url,
+    "https://music.douyin.com/qishui/share/track?track_id=123456",
+  );
+  for (const raw of [
+    "https://example.org/video/123456",
+    "http://v.douyin.com/abcd/",
+    "https://v.douyin.com:99/abcd/",
+    "https://v.douyin.com/abc/def",
+    "https://music.douyin.com/qishui/share/track?track_id=bad",
+    "https://x@v.douyin.com/123456/",
+  ])
+    assert.equal(official(raw), undefined);
+  assert.equal(
+    allowedMedia("https://v1-luna.douyinvod.com.example.org/test", "汽水音乐"),
+    false,
+  );
+});
+
+test("anonymous page resolver never follows non-official redirects or uses full, encrypted or missing tracks", async () => {
+  const short = "https://qishui.douyin.com/s/TestTwo/";
+  const direct = "https://music.douyin.com/qishui/share/track?track_id=123456";
+  const clip = {
+    track_id: "123456",
+    trackName: "测试",
+    artistName: "练习",
+    hasCopyright: true,
+    status_code: 0,
+    encrypt: false,
+    vid: "clip",
+    trackInfo: { preview: { duration: 30000, vid: "clip" }, vid: "full" },
+    offsetDuration: 30,
+    previewStart: 1,
+    previewEnd: 31,
+    url: "https://v1-luna.douyinvod.com/test",
+  };
+  const html = (body: string) =>
+    new Response(body, {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  function page(opts: object = {}) {
+    const data = {
+      loaderData: {
+        track_page: {
+          track_id: "123456",
+          audioWithLyricsOption: { ...clip, ...opts },
+        },
+      },
+    };
+    return html(`<script>_ROUTER_DATA = ${JSON.stringify(data)};</script>`);
+  }
+  const calls: string[] = [];
+  const result = await resolveShare(short, async (url, options) => {
+    assert.equal(options?.redirect, "manual");
+    assert.equal(options?.credentials, "omit");
+    calls.push(String(url));
+    return url === short ? Response.redirect(direct + "&extra=x") : page();
+  });
+  assert.deepEqual(calls, [short, direct]);
+  assert.deepEqual(result, {
+    platform: "汽水音乐",
+    seconds: 30,
+    media: clip.url,
+    title: "测试 · 练习",
+  });
+  for (const opts of [
+    { vid: "full" },
+    { encrypt: true },
+    { previewEnd: 45 },
+    { hasCopyright: false },
+    { url: "https://example.org/media" },
+    { trackInfo: {} },
+    { track_id: "654321" },
+  ])
+    await assert.rejects(resolveShare(direct, async () => page(opts)));
+  let count = 0;
+  await assert.rejects(
+    resolveShare(short, async () => {
+      count++;
+      return Response.redirect("https://example.org/");
+    }),
+  );
+  assert.equal(count, 1);
+  await assert.rejects(
+    resolveShare(direct, async () => new Response("not a page")),
+  );
+  const video = "https://www.douyin.com/video/123456";
+  await assert.rejects(
+    resolveShare(video, async () => html("<title>精选</title>")),
+  );
+  const source = "https://v1-example.douyinvod.com/test";
+  assert.equal(
+    (
+      await resolveShare(video, async () =>
+        html(`<meta property="og:video" content="${source}">`),
+      )
+    ).media,
+    source,
+  );
+  await assert.rejects(bounded(new Response("12345"), 4), /过大/);
+  await assert.rejects(
+    bounded(new Response("1", { headers: { "content-length": "99" } }), 4),
+    /过大/,
+  );
+});
 
 test("estimates independent 96 BPM chords without supplied metadata", () => {
   const song = analyze(example());

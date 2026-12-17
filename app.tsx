@@ -60,6 +60,7 @@ import { Diagram, Score } from "./score";
 import { Landscape } from "./landscape";
 import { Chords, Dialog, Editor, Importer, Tuner } from "./tools";
 import { Catalog } from "./catalog";
+import { pasted } from "./share";
 
 const Cover = memo(Landscape);
 function Compare({ other, open }: { other: Entry; open: () => void }) {
@@ -101,7 +102,7 @@ function Compare({ other, open }: { other: Entry; open: () => void }) {
   );
 }
 const titles = {
-  import: "导入音频",
+  import: "导入音频制谱",
   reanalyze: "重新分析录音",
   chords: "和弦库",
   tuner: "标准调音",
@@ -223,7 +224,7 @@ function App() {
   const selected =
     entries.find((e) => e.song.id === route.slice("#library/".length)) ?? entry;
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [incoming, setIncoming] = useState<File>();
+  const [incoming, setIncoming] = useState<File | string>();
   const [position, report] = useState<Position>({
     tick: 0,
     playing: false,
@@ -356,7 +357,7 @@ function App() {
     if (playing) player.stop();
     else player.play(song, settings, tick);
   }
-  function show(which: Panel, file?: File) {
+  function show(which: Panel, file?: File | string) {
     player.stop();
     setPanel(which);
     setIncoming(file);
@@ -382,8 +383,25 @@ function App() {
         seek((index + (e.code === "ArrowRight" ? 1 : -1)) * 16);
       }
     }
+    function paste(e: ClipboardEvent) {
+      if (
+        panel ||
+        (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable || e.target.matches("input,textarea")))
+      )
+        return;
+      const text = e.clipboardData?.getData("text/plain").slice(0, 4096);
+      if (text && pasted(text)) {
+        e.preventDefault();
+        show("import", text);
+      }
+    }
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("paste", paste);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("paste", paste);
+    };
   });
   function choose(next: Entry, at = 0) {
     player.stop();
@@ -400,6 +418,7 @@ function App() {
     });
   }
   async function save(next: Entry, edited = false) {
+    setIncoming(undefined);
     setEntries((all) =>
       all.some((e) => e.song.id === next.song.id)
         ? all.map((e) => (e.song.id === next.song.id ? next : e))
@@ -417,7 +436,7 @@ function App() {
       notify(
         edited
           ? "已保存校订"
-          : `已生成 ${next.song.bars.length} 小节，已存入本机曲库。`,
+          : `已生成 ${next.song.bars.length} 小节，已存入本机曲库。${next.song.linkOnly ? "分享音轨仅本次可用。" : ""}`,
       );
     } catch {
       notify("已打开乐谱，但本机存储失败。请在关闭前导出。");
@@ -429,9 +448,11 @@ function App() {
       !window.confirm(
         original
           ? "恢复内置版本，放弃所有校订？"
-          : e.file
-            ? "从本机删除这首曲子和音频？"
-            : "删除本机保存的这份旧版校订谱？此操作不可撤销。",
+          : e.song.linkOnly
+            ? "从本机删除这份分享谱及校订？"
+            : e.file
+              ? "从本机删除这首曲子和音频？"
+              : "删除本机保存的这份旧版校订谱？此操作不可撤销。",
       )
     )
       return;
@@ -964,8 +985,11 @@ function App() {
           title={
             titles[panel] + (panel === "edit" ? ` · 第 ${index + 1} 小节` : "")
           }
-          onClose={() => setPanel(null)}
-          wide={panel === "chords"}
+          onClose={() => {
+            setIncoming(undefined);
+            setPanel(null);
+          }}
+          wide={panel === "chords" || panel === "import"}
         >
           {panel === "import" && (
             <Importer initial={incoming} done={(e) => void save(e)} />
@@ -1070,6 +1094,11 @@ function App() {
                       ? "按单音基频估计，按十六分音符量化后映射到吉他指板，不识别和声与演奏技法。"
                       : "原创四和弦练习。先熟悉分解和弦，再练上下扫弦。"}
               </p>
+              {raw.linkOnly && (
+                <p>
+                  分享谱仅反映可读的片段。链接音频仅供本次播放，刷新后保留乐谱和校订，仍可用吉他跟练。
+                </p>
+              )}
               <p>
                 简易扫弦是另外编配的每拍下扫版。所有校订仅保存在当前浏览器。
               </p>

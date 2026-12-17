@@ -43,7 +43,12 @@ export async function library(entry?: Entry | string) {
     const tx = db.transaction("scores", entry ? "readwrite" : "readonly");
     const store = tx.objectStore("scores");
     if (typeof entry === "string") store.delete(entry);
-    else if (entry) store.put(entry);
+    else if (entry)
+      store.put(
+        entry.song.linkOnly
+          ? { song: { ...entry.song, recording: undefined } }
+          : entry,
+      );
     const all = entry ? null : store.getAll();
     tx.oncomplete = () => resolve(all?.result ?? []);
     tx.onabort = () => reject(tx.error);

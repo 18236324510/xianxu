@@ -135,7 +135,7 @@ async function build() {
     output,
     `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; media-src blob:; worker-src blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; media-src blob:; worker-src blob:; connect-src ${web ? "'self'" : "https://xianxu.apps.grok.bot/api/share"} https://*.douyinvod.com">
 <title>弦序 · 吉他练习室</title><style>${readFileSync(join(source, "style.css"), "utf8")}\n${readFileSync(join(source, "catalog.css"), "utf8")}</style></head>
 <body><div id="root"></div><script type="application/json" id="library">${JSON.stringify(custom).replace(/</g, "\\u003c")}</script>
 <script type="text/plain" id="score-font">${printFont}</script>
