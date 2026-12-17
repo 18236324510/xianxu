@@ -1,4 +1,4 @@
-// Build first. Optional arguments: HTML path and an additional user-supplied audio file.
+// Build first. Optional arguments: HTML path or loopback root URL, then a local audio file.
 import { chromium, type Browser } from "playwright";
 import { PDFDocument } from "pdf-lib";
 import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -52,15 +52,18 @@ async function verify() {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const file = process.argv[2] ?? "build/Guitar.html";
-    if (process.env.LEGACY_FILE)
+    const web = /^http:\/\/127\.0\.0\.1:\d+\/$/.test(file);
+    if (!web && process.env.LEGACY_FILE)
       await upgrade(browser, process.env.LEGACY_FILE, file);
     const page = await browser.newPage({
       viewport: { width: 1366, height: 768 },
-      offline: true,
+      offline: !web,
     });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (r) => {
+      if (web && r.url() === file && r.isNavigationRequest() && r.method() === "GET")
+        return;
       if (/^https?:/.test(r.url())) errors.push(r.url());
     });
     await page.addInitScript(() => {
@@ -100,8 +103,13 @@ async function verify() {
     const toggle = (name: string) =>
       page.getByRole("switch", { name, exact: true }).click();
     const label = (name: string) => page.getByLabel(name, { exact: true });
-    await page.goto(pathToFileURL(file).href);
+    await page.goto(web ? file : pathToFileURL(file).href);
     await page.waitForSelector(".play");
+    if (web) {
+      assert.equal(await page.locator("h1").innerText(), "山间来信");
+      assert.equal(await page.locator("#library").textContent(), "[]");
+      assert.equal(await page.locator("#recording").textContent(), "");
+    }
     const personal = (await page.locator("h1").innerText()) === "故乡";
     if (personal) {
       assert.equal(await page.locator(".measure").count(), 92);
@@ -274,7 +282,7 @@ async function verify() {
     await button("打印").click();
     await page.locator('body[data-printed="yes"]').waitFor();
     assert.deepEqual(errors, []);
-    console.log("离线播放、循环回跳、导出、导入、校订持久化通过");
+    console.log(web ? "托管版" : "离线版", "播放、循环回跳、导出、导入、校订持久化通过");
   } finally {
     await browser.close();
   }
