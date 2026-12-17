@@ -103,12 +103,24 @@ const defaults: Settings = {
   speed: 1,
   mode: "吉他",
   volume: 0.8,
+  beatVolume: 75,
   count: false,
   metronome: false,
   loop: false,
   start: 0,
   end: 2,
 };
+const beatVolumeKey = "xianxu:beat-volume";
+function initialSettings(): Settings {
+  try {
+    const saved = localStorage.getItem(beatVolumeKey);
+    if (saved && /^\d{1,3}$/.test(saved) && Number(saved) <= 100)
+      return { ...defaults, beatVolume: Number(saved) };
+  } catch {
+    // Storage may be unavailable when a local HTML file is opened.
+  }
+  return defaults;
+}
 function Logo() {
   return (
     <div className="logo">
@@ -205,7 +217,7 @@ function App() {
     playing: false,
     countdown: 0,
   });
-  const [settings, configure] = useState(defaults);
+  const [settings, configure] = useState(initialSettings);
   const [simple, simplify] = useState(false),
     [numbers, numbered] = useState(true),
     [columns, zoom] = useState(2);
@@ -297,6 +309,13 @@ function App() {
     };
   }, [player, entry]);
   useEffect(() => player.update(settings), [player, settings]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(beatVolumeKey, String(settings.beatVolume));
+    } catch {
+      // The slider still works for the current session.
+    }
+  }, [settings.beatVolume]);
   useEffect(() => {
     const node = scroller.current?.querySelector(".selected");
     node?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -672,6 +691,21 @@ function App() {
                 <div className="setting">
                   <Metronome />
                   节拍器
+                  <label
+                    className="beat-volume"
+                    title="节拍器和预备拍共用音量，0% 静音"
+                  >
+                    <input
+                      type="range"
+                      aria-label="节拍器音量"
+                      aria-valuetext={`${settings.beatVolume}%`}
+                      min="0"
+                      max="100"
+                      value={settings.beatVolume}
+                      onChange={(e) => change({ beatVolume: +e.target.value })}
+                    />
+                    <span>{settings.beatVolume}%</span>
+                  </label>
                   <Switch
                     label="节拍器"
                     value={settings.metronome}
@@ -957,6 +991,7 @@ function App() {
               <p>
                 点谱面定位，选择
                 0.5×，开启预备拍和循环。双横梁每拍四下，单横梁每拍两下。跟不上时先练简易扫弦，连续弹稳三遍再加速。
+                节拍器旁的滑杆同时调节节拍声和预备拍，0% 时保留倒数提示，不影响吉他和原音。
               </p>
               <h4>04　边听边核对</h4>
               <p>

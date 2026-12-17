@@ -81,6 +81,7 @@ export type Settings = {
   mode: Mode;
   speed: number;
   volume: number;
+  beatVolume: number;
   metronome: boolean;
   count: boolean;
   loop: boolean;
@@ -91,6 +92,7 @@ export type Position = { tick: number; playing: boolean; countdown: number };
 export class Player {
   private media = new Audio();
   private bus?: GainNode;
+  private beats?: GainNode;
   private strings = new Map<number, GainNode>();
   private timer = 0;
   private origin = 0;
@@ -139,7 +141,12 @@ export class Player {
     this.version++;
     this.media.pause();
     if (this.bus) fade(this.bus, context.currentTime);
+    if (this.beats) {
+      this.beats.gain.cancelScheduledValues(context.currentTime);
+      fade(this.beats, context.currentTime);
+    }
     this.bus = undefined;
+    this.beats = undefined;
     this.strings.clear();
   }
   stop() {
@@ -151,11 +158,21 @@ export class Player {
     if (this.timer) this.play(this.song, this.settings, tick, false);
     else this.stop();
   }
+  private get beatGain() {
+    return (this.settings.volume * this.settings.beatVolume) / 100;
+  }
   update(settings: Settings) {
     const old = this.settings;
     this.settings = settings;
     if (master) master.gain.value = settings.volume;
     this.media.volume = settings.volume * (settings.mode === "合奏" ? 0.54 : 1);
+    if (this.beats) {
+      const gain = this.beats.gain;
+      const now = context.currentTime;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(gain.value, now);
+      gain.linearRampToValueAtTime(this.beatGain, now + 0.006);
+    }
     if (
       this.timer &&
       (old.speed !== settings.speed ||
@@ -177,13 +194,18 @@ export class Player {
     this.next = Math.ceil(tick - 0.025);
     this.bus = ctx.createGain();
     this.bus.connect(master);
+    // Keep the click out of the guitar compressor so it never ducks the strings.
+    // All pre-scheduled count-in clicks also follow this live fader.
+    this.beats = ctx.createGain();
+    this.beats.gain.value = this.beatGain;
+    this.beats.connect(ctx.destination);
     const lead = settings.count && count ? 4 : 0;
     this.origin = ctx.currentTime + (lead * 4 * this.step) / settings.speed;
     for (let i = 0; i < lead; i++)
       click(
         ctx.currentTime + (i * 4 * this.step) / settings.speed,
         i === 0,
-        this.bus,
+        this.beats,
       );
     this.starting = true;
     if (this.live) {
@@ -196,8 +218,8 @@ export class Player {
     this.pump();
   }
   private pump() {
-    const { settings: s, song, bus } = this;
-    if (!bus) return;
+    const { settings: s, song, bus, beats } = this;
+    if (!bus || !beats) return;
     const now = context.currentTime;
     if (this.starting && now >= this.origin) {
       this.starting = false;
@@ -241,7 +263,7 @@ export class Player {
         local = tick % 16;
       if (tick < t - 0.6) continue;
       const at = now + Math.max(0, ((tick - t) * this.step) / s.speed);
-      if (s.metronome && local % 4 === 0) click(at, local === 0, bus);
+      if (s.metronome && local % 4 === 0) click(at, local === 0, beats);
       if (s.mode === "原音") continue;
       const bar = song.bars[Math.floor(tick / 16)];
       const hit = bar.notes.find((n) => n.at === local);
