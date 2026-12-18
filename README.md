@@ -7,7 +7,7 @@
 需要 Node.js 22。安装依赖后生成单文件页面，用新版 Chrome 或 Edge 打开 `build/Guitar.html`。练习、曲库和转谱都在本机完成，不需要登录。
 
 ```bash
-git clone https://origin.cursor.com/1007568349/xianxu.git
+git clone https://github.com/18236324510/xianxu.git
 cd xianxu
 npm ci
 npm run offline
