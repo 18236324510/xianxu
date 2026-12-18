@@ -1,7 +1,7 @@
 // Loopback development server for the same two routes as the hosted edition.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import share from "./api/share";
+import share from "../api/share";
 
 createServer(async (req, res) => {
   if (req.url === "/api/share") return share(req, res);
@@ -11,7 +11,7 @@ createServer(async (req, res) => {
   }
   try {
     const page = await readFile(
-      new URL("./public/index.html", import.meta.url),
+      new URL("../public/index.html", import.meta.url),
     );
     res
       .writeHead(200, {

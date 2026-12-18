@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolveShare, ShareError } from "../resolve";
+import { resolveShare, ShareError } from "../src/resolve";
 
 // This public endpoint only returns a validated public media reference.
 // No upstream cookies, media relay, account state or server-side storage.

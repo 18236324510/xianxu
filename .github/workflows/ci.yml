@@ -1,0 +1,35 @@
+name: Engineering checks
+
+on:
+  push:
+    branches: [main, chore/project-structure]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run offline
+      - name: Verify restructuring preserves both HTML editions
+        if: github.head_ref == 'chore/project-structure' || github.ref_name == 'chore/project-structure'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'ebf371c3ecd965877650806e00c487f086719358' }}
+        run: |
+          git worktree add --detach /tmp/xianxu-baseline "$BASE_SHA"
+          (cd /tmp/xianxu-baseline && npm ci && npm run build && npm run offline)
+          cmp public/index.html /tmp/xianxu-baseline/public/index.html
+          cmp build/Guitar.html /tmp/xianxu-baseline/build/Guitar.html

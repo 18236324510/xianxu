@@ -1,4 +1,4 @@
-import { rate } from "./analyze";
+import { rate } from "../src/analyze";
 
 // Independent equal-tempered test stimulus, without using the application's voicings or synth.
 export function example(single = false) {
