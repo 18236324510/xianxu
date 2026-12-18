@@ -2,7 +2,10 @@
   "name": "xianxu-guitar",
   "private": true,
   "scripts": {
-    "build": "tsx build.ts --web"
+    "build": "tsx build.ts --web",
+    "offline": "tsx build.ts",
+    "start": "tsx serve.ts",
+    "test": "tsx --test guitar.test.ts"
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "5.3.2",
