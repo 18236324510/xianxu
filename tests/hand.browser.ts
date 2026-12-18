@@ -1,8 +1,8 @@
-// Run with tsx guitar/hand.browser.ts <built HTML or web edition URL>
+// Run with tsx tests/hand.browser.ts <built HTML or web edition URL>
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { shapes } from "./music";
+import { shapes } from "../src/music";
 
 async function verify(file: string) {
   const web = file.startsWith("http");

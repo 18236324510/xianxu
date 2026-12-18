@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze, pitch, rate } from "./analyze";
+import { analyze, pitch, rate } from "../src/analyze";
 import { example, mixedExample } from "./fixtures";
 import {
   arrange,
@@ -15,11 +15,11 @@ import {
   practiceVersion,
   tuning,
   type Bar,
-} from "./music";
-import { paginate } from "./pages";
-import { bounded, official, pasted, allowedMedia } from "./share";
-import { resolveShare } from "./resolve";
-import { digits, grip, held, nextGrip } from "./fingering";
+} from "../src/music";
+import { paginate } from "../src/pages";
+import { bounded, official, pasted, allowedMedia } from "../src/share";
+import { resolveShare } from "../src/resolve";
+import { digits, grip, held, nextGrip } from "../src/fingering";
 
 test("hand contacts match every diagram, with barre spans and true anchors", () => {
   for (const [name, [frets, ids]] of Object.entries(shapes)) {

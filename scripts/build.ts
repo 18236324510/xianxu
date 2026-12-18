@@ -4,9 +4,10 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
-import type { Song } from "./music";
+import type { Song } from "../src/music";
 
-const source = dirname(fileURLToPath(import.meta.url));
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const source = join(root, "src");
 const resolveModule = createRequire(import.meta.url);
 const pdfRequire = createRequire(resolveModule.resolve("pdf-lib"));
 
@@ -139,7 +140,7 @@ async function build() {
     minify: true,
     write: false,
   }).outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
-  const output = web ? join(source, "public/index.html") : "build/Guitar.html";
+  const output = web ? join(root, "public/index.html") : "build/Guitar.html";
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(
     output,

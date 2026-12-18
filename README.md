@@ -1,6 +1,17 @@
 # 弦序
 
-吉他练习室。源码在仓库根目录，不依赖 Next.js。通用版只内置原创练习《山间来信》，可以离线打开。
+吉他练习室。源码按职责放在 `src/`、`scripts/` 和 `tests/` 中，不依赖 Next.js。通用版只内置原创练习《山间来信》，可以离线打开。
+
+## 工程目录
+
+- `src/`：练习室 UI、样式、音频与乐谱引擎、曲库及分享解析。
+- `scripts/`：离线/托管构建、本地服务和个人参考谱工具。
+- `tests/`：单元测试、浏览器回归测试及合成测试数据。
+- `api/`：Vercel API 入口，保留 `/api/share` 路由。
+- `docs/`：使用说明。
+- `build/`、`public/`：生成目录，不提交到 Git。
+
+这次整理只移动文件并同步引用，不变更业务逻辑、依赖版本、存储键和构建产物路径。所有命令仍从仓库根目录执行。
 
 ## 本地使用
 
@@ -13,7 +24,7 @@ npm ci
 npm run offline
 ```
 
-默认分支是 `main`。使用说明见 [START.txt](START.txt)。
+默认分支是 `main`。使用说明见 [START.txt](docs/START.txt)。
 
 网页版在本机同时提供静态页和分享查询：
 
@@ -32,12 +43,14 @@ npm test
 
 ```bash
 npm install --no-save playwright
-npx tsx browser.ts build/Guitar.html
-npx tsx hand.browser.ts build/Guitar.html
-npx tsx pdf.browser.ts build/Guitar.html
+npx tsx tests/browser.ts build/Guitar.html
+npx tsx tests/hand.browser.ts build/Guitar.html
+npx tsx tests/pdf.browser.ts build/Guitar.html
 ```
 
-`pdf.browser.ts` 自己生成测试用 PDF，仓库里没有谱例文件。
+也可执行 `npm run test:browser` 顺序运行上述三个测试；先执行 `npm run offline` 生成页面。
+
+`tests/pdf.browser.ts` 自己生成测试用 PDF，仓库里没有谱例文件。
 
 ## 这段历史从哪里来
 
@@ -52,11 +65,11 @@ npx tsx pdf.browser.ts build/Guitar.html
 - 《故乡》原音、用户提供的 PDF 谱、个人曲库。这些本来就不在 git 里，构建出的通用版曲库和录音槽是空的。曲库存在浏览器里，不在 HTML 源码中。
 - 密钥。源码里没有密钥，这里也没有提交。
 
-`START.txt` 和 `build.ts` 仍会提到个人对照包的做法。那只是说明。持有自己的文件时，可以在本机重建，不要把产物提交或公开分发：
+`docs/START.txt` 和 `scripts/build.ts` 仍会提到个人对照包的做法。那只是说明。持有自己的文件时，可以在本机重建，不要把产物提交或公开分发：
 
 ```bash
-python3 reference.py "/path/to/reference.pdf" > /tmp/reference.json
-npx tsx build.ts "/path/to/audio.m4a" /tmp/reference.json
+python3 scripts/reference.py "/path/to/reference.pdf" > /tmp/reference.json
+npx tsx scripts/build.ts "/path/to/audio.m4a" /tmp/reference.json
 ```
 
 `reference.py` 只适配那一次五页矢量谱的排版，需要本机的 PyMuPDF。它不是通用识谱器，PDF 和录音不会进入仓库。

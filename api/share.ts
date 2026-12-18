@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resolveShare, ShareError } from "../resolve";
+import { resolveShare, ShareError } from "../src/resolve";
 
 // This public endpoint only returns a validated public media reference.
 // No upstream cookies, media relay, account state or server-side storage.
@@ -18,6 +18,10 @@ export default async function share(
     res.end(JSON.stringify(result));
   }
   const origin = req.headers.origin;
+  // Vercel supplies these deployment-owned hosts; never allow arbitrary *.vercel.app.
+  const hosts = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+    .filter((host): host is string => Boolean(host));
+  const deploymentOrigin = hosts.some((host) => origin === `https://${host}`);
   if (origin === "null") {
     // Connected file:// editions send only the normalized public URL.
     res.setHeader("Access-Control-Allow-Origin", "null");
@@ -25,6 +29,7 @@ export default async function share(
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
     if (req.method === "OPTIONS") return send(204, null);
   } else if (
+    !deploymentOrigin &&
     origin !== "https://xianxu.apps.grok.bot" &&
     !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin ?? "")
   )

@@ -4,8 +4,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { PDFDocument } from "pdf-lib";
 import { chromium, type Page } from "playwright";
-import { chordAt, lesson, sounded, timeline, type Song } from "./music";
-import type { Entry } from "./library";
+import { chordAt, lesson, sounded, timeline, type Song } from "../src/music";
+import type { Entry } from "../src/library";
 
 async function record(page: Page) {
   return page.evaluate(
