@@ -5,8 +5,6 @@ import { digits, grip, held, type Grip, type Press } from "./fingering";
 // the sixth string is at the top and the back of the left hand faces us.
 const y = (string: number) => 94 + (6 - string) * 35;
 const wire = (fret: number) => 756 - fret * 140;
-const palmOutline =
-  "M-140 389Q-143 344 -103 343Q-24 308 84 321Q154 302 151 364C153 411 126 449 155 526H-90C-80 484 -131 463 -140 389Z";
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 function ease(t: number) {
   t = Math.min(1, Math.max(0, t));
@@ -19,48 +17,54 @@ function contact(p: Press, i: number) {
 }
 function pose(g: Grip, relaxed = false) {
   const xs = g.fingers.flatMap((p, i) =>
-    p && i !== 4 ? [contact(p, i) - (1.5 - i) * 74] : [],
+    p && i !== 4 ? [contact(p, i) - [83, 30, -17, -62][i]] : [],
   );
-  const center = xs.reduce((a, b) => a + b, 0) / xs.length;
+  const center = xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
   const index = g.fingers[0];
   const pivot =
     index && index.strings.length > 1
-      ? mix(center, contact(index, 0) - 125, 0.72)
+      ? mix(center, contact(index, 0) - 80, 0.72)
       : center;
   const palm =
-    Math.max(243, Math.min(580, pivot + g.shift * 140)) - g.shift * 140;
+    Math.max(230, Math.min(640, pivot + g.shift * 140)) - g.shift * 140;
+  const neighbors = g.fingers.flatMap((p, j) =>
+    p && j < 4 ? [{ j, x: contact(p, j), y: y(p.strings[0]) }] : [],
+  );
   return {
     palm,
-    tips: g.fingers.map((p, i) =>
-      p && !relaxed
-        ? { x: contact(p, i), y: y(p.strings[0]) }
-        : {
-            x: palm + [151, 53, -53, -150, 72][i],
-            y: [240, 238, 266, 285, 10][i],
-          },
-    ),
+    tips: g.fingers.map((p, i) => {
+      if (p && !relaxed) return { x: contact(p, i), y: y(p.strings[0]) };
+      if (i === 4) return { x: palm + 56, y: 22 };
+      const home = palm + [85, 34, -15, -66][i];
+      const near = neighbors.reduce<(typeof neighbors)[number] | undefined>(
+        (best, n) =>
+          n.j !== i && (!best || Math.abs(n.j - i) < Math.abs(best.j - i))
+            ? n
+            : best,
+        undefined,
+      );
+      // Unused fingers curl alongside their nearest working neighbour.
+      const tucked = near ? near.x + (near.j - i) * 47 : home;
+      return {
+        x: mix(home, Math.max(home - 33, Math.min(home + 33, tucked)), 0.62),
+        y:
+          [227, 222, 238, 266][i] +
+          Math.max(-12, Math.min(22, ((near?.y ?? 189) - 180) * 0.22)),
+      };
+    }),
   };
 }
 
-function Materials({ id, palm }: { id: string; palm: number }) {
+function Materials({ id }: { id: string }) {
   const colors = {
     board: ["#321f19", "#6f4631", "#523021", "#603b2b", "#41261d", "#281916"],
     edge: ["#a06439", "#f6c585", "#b17342", "#77482d"],
     steel: ["#534640", "#fdf7df", "#b5ada2", "#78685a"],
     nut: ["#978069", "#fffbe0", "#ebd8b7", "#a68c74"],
     capo: ["#15201e", "#637166", "#26332d", "#131d18"],
-    palm: ["#bd7556", "#eaa17a", "#f6bb90", "#f2b188", "#e0946c", "#bf7255"],
-    skin: [
-      "#bd7556",
-      "#e69a77",
-      "#fdbd90",
-      "#ffcea1",
-      "#fab488",
-      "#e18e67",
-      "#bc6952",
-    ],
-    nail: ["#f1a182", "#ffe0c1", "#f7c1a1", "#dc8a69"],
-    knuckle: ["#ffc296", "#ffe6b7", "#ffcc98", "#ee9969"],
+    palm: ["#996955", "#c58b6d", "#d8a080", "#c89175", "#ac745e"],
+    skin: ["#ab7661", "#d09b7f", "#e1ac8e", "#e6b599", "#dfab8f", "#bf856e"],
+    nail: ["#d2a28e", "#edccba", "#e6bca8", "#cb9985"],
     sleeve: ["#112f2c", "#295249", "#446c5f", "#224a41", "#0f332e"],
   };
   return (
@@ -68,25 +72,19 @@ function Materials({ id, palm }: { id: string; palm: number }) {
       <clipPath id={id + "crop"}>
         <rect x="-800" width="2460" height="510" />
       </clipPath>
-      <linearGradient id={id + "blend"} x2="0" y2="1">
-        <stop offset=".02" stopColor="white" />
-        <stop offset=".2" stopColor="#494949" />
-        <stop offset=".46" stopColor="black" />
+      <linearGradient id={id + "turn"} x1="0%" y1="0%" x2="22%" y2="100%">
+        <stop stopColor="#824d43" stopOpacity=".28" />
+        <stop offset=".24" stopColor="#f2caad" stopOpacity=".18" />
+        <stop offset=".58" stopColor="#fff3da" stopOpacity=".12" />
+        <stop offset=".85" stopColor="#eec1a5" stopOpacity=".18" />
+        <stop offset="1" stopColor="#8f5d51" stopOpacity=".20" />
       </linearGradient>
-      <mask
-        id={id + "soft"}
-        maskUnits="userSpaceOnUse"
-        x="-900"
-        width="1900"
-        height="510"
-      >
-        <rect x="-900" width="1900" height="510" fill="white" />
-        <path
-          d={palmOutline}
-          transform={`translate(${palm} 0)`}
-          fill={`url(#${id}blend)`}
-        />
-      </mask>
+      <radialGradient id={id + "round"} cx="35%" cy="35%" r="74%">
+        <stop stopColor="#ffdbbd" stopOpacity=".73" />
+        <stop offset=".49" stopColor="#eabb9e" stopOpacity=".30" />
+        <stop offset=".79" stopColor="#b87863" stopOpacity=".32" />
+        <stop offset="1" stopColor="#925c4a" stopOpacity=".62" />
+      </radialGradient>
       {Object.entries(colors).map(([key, stops]) => {
         const vertical = ["board", "edge"].includes(key);
         return (
@@ -384,47 +382,65 @@ function Neck({
   );
 }
 
+// Seen from in front of the instrument, the wrist approaches from the body
+// side. Most of the web of the hand is on the far side of the neck.
 function Palm({ id, x }: { id: string; x: number }) {
   return (
     <g transform={`translate(${x} 0)`}>
       <path
-        d={palmOutline}
+        d="M-272 533 C-239 473 -206 431 -182 398 C-159 365 -155 341 -148 313 C-135 263 -100 236 -57 231 C-8 222 31 220 64 238 C92 250 116 275 115 301 C113 327 93 346 63 361 C28 377 -1 390 -37 399 C-61 406 -86 411 -104 431 C-126 454 -143 493 -151 533Z"
         fill={`url(#${id}palm)`}
-        stroke="#b36b50"
-        strokeWidth="3"
+        stroke="#a06b55"
+        strokeWidth="2.4"
       />
       <path
-        d="M134 385Q133 419 90 480Q127 449 134 385 M-128 389Q-107 458 -61 480Q-106 435 -128 389"
-        fill="#9c432b"
-        opacity=".21"
-      />
-      {[103, 37, -38, -105].map((x, i) => (
-        <path
-          key={i}
-          d={`M${x - 19} 386q14 -25 33 -2 Q${x * 0.77} 415 ${x * 0.34 + 38} 489Q${x * 0.7 - 22} 409 ${x - 19} 386`}
-          fill="#ffdcba"
-          opacity=".13"
-        />
-      ))}
-      <path
-        d="M-108 487Q28 515 156 468L173 534H-112Z"
-        fill={`url(#${id}sleeve)`}
-        stroke="#133e34"
-        strokeWidth="5"
+        d="M-166 397 C-120 353 -112 348 -72 339 C-41 333 4 333 51 306 C19 354 -18 370 -52 380 C-95 393 -118 380 -156 411Z"
+        fill="#975f4e"
+        opacity=".15"
       />
       <path
-        d="M-105 495Q28 523 157 476"
+        d="M-180 429 Q-138 390 -110 386 M-158 424 Q-128 396 -110 394"
         fill="none"
-        stroke="#86ab98"
+        stroke="#a77662"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        opacity=".44"
+      />
+      <path
+        d="M-233 447 Q-190 468 -129 483 L-147 542 H-288Z"
+        fill={`url(#${id}sleeve)`}
+        stroke="#244d42"
         strokeWidth="3"
-        opacity=".7"
+      />
+      <path
+        d="M-235 454 Q-190 475 -133 490"
+        fill="none"
+        stroke="#759689"
+        strokeWidth="2.5"
       />
     </g>
   );
 }
 
-// A tapered silhouette through the knuckle, first joint, distal joint and
-// fingertip. The bend increases as a finger lifts away from the fretboard.
+// Build a tapered ribbon normal to its centreline. The proximal phalanx
+// comes around the underside of the neck toward the viewer; the next two
+// phalanges turn back towards the string. They overlap in projection, so
+// the silhouette is not a straight line between the fingertip and palm.
+type Point = { x: number; y: number };
+function segment(a: Point, b: Point, wa: number, wb: number, bow: number) {
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    d = Math.max(1, Math.hypot(dx, dy));
+  const nx = -dy / d,
+    ny = dx / d;
+  const point = (t: number, side: number) => {
+    const w = mix(wa, wb, t) * (1 - 0.09 * Math.sin(Math.PI * t));
+    const offset = 4 * t * (1 - t) * bow + side * w;
+    return `${mix(a.x, b.x, t) + nx * offset} ${mix(a.y, b.y, t) + ny * offset}`;
+  };
+  return `M${point(0, 1)} Q${point(0.5, 1)} ${point(1, 1)} A${wb} ${wb} 0 0 0 ${point(1, -1)} Q${point(0.5, -1)} ${point(0, -1)} A${wa} ${wa} 0 0 0 ${point(0, 1)}Z`;
+}
+
 function Finger({
   id,
   i,
@@ -433,6 +449,7 @@ function Finger({
   tip,
   bend,
   straight,
+  idle,
 }: {
   id: string;
   i: number;
@@ -441,100 +458,126 @@ function Finger({
   tip: number;
   bend: number;
   straight: number;
+  idle: number;
 }) {
-  const bottom = [352, 350, 365, 381][i];
-  const w = [33, 34, 31, 27][i] + bend * 2;
-  const len = bottom - tip;
-  const arc =
-    (1 - straight) * ((i < 2 ? 1 : -1) * (12 + bend * 12) + (base - x) * 0.08);
-  const dip = x + (base - x) * 0.21 * (1 - 0.9 * straight) + arc * 0.64;
-  const pip = x + (base - x) * 0.56 * (1 - 0.73 * straight) + arc;
-  const a = tip + len * 0.29,
-    b = tip + len * (0.59 + 0.12 * straight);
-  const drift = (base - x) * 0.12 * (1 - 0.6 * straight);
-  const edge = (side: number) => {
-    const r = w * side;
-    return `${x + r * 0.81} ${tip}
-      C${x + r * 0.85} ${tip + len * 0.14} ${dip + r * 0.93 - drift} ${a - len * 0.09} ${dip + r * 0.93} ${a}
-      S${pip + r - drift} ${b - len * 0.1} ${pip + r} ${b}
-      S${base + r * 1.05} ${bottom - len * 0.13} ${base + r * 1.05} ${bottom}`;
+  const w = [26, 29, 27, 21][i];
+  const root = { x: base, y: [319, 329, 340, 340][i] };
+  const reach = root.y - tip;
+  const folded = 1 - straight;
+  const pip = {
+    x: mix(x, base, 0.52) + folded * ([38, 51, 36, 20][i] + 4 * idle),
+    y:
+      mix(
+        root.y + [2, -20, -14, -2][i] + idle * 17,
+        Math.max(282, tip + reach * 0.86),
+        straight,
+      ) -
+      bend * 15,
   };
-  const path = `M${edge(-1)} Q${base} ${bottom + 55} ${base + w * 1.05} ${bottom}
-    C${base + w * 1.05} ${bottom - len * 0.13} ${pip + w + drift} ${b + len * 0.1} ${pip + w} ${b}
-    S${dip + w * 0.93 + drift} ${a + len * 0.09} ${dip + w * 0.93} ${a}
-    S${x + w * 0.85} ${tip + len * 0.14} ${x + w * 0.81} ${tip}
-    C${x + w * 0.81} ${tip - w * 1.06} ${x - w * 0.81} ${tip - w * 1.06} ${x - w * 0.81} ${tip}Z`;
-  const nailAngle = (Math.atan2(x - dip, a - tip) * 180) / Math.PI;
+  const dip = {
+    x: mix(x, pip.x, 0.46) + folded * (15 + idle * 6),
+    y:
+      tip +
+      (pip.y - tip) * (0.3 + straight * 0.1) -
+      (idle * 8 + bend * 6) * folded,
+  };
+  const angle = (Math.atan2(dip.y - tip, dip.x - x) * 180) / Math.PI - 90;
+  const rTip = w * 0.78,
+    rDip = w * 0.96,
+    rPip = w * 1.07;
+  // Follow the tangent where the fingertip turns into the middle segment.
+  // Keeping the longer shaft continuous avoids a seam between two capsules.
+  const u = (p: Point, q: Point) => {
+    const d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: (q.y - p.y) / d, y: (p.x - q.x) / d };
+  };
+  const at = (p: Point, n: Point, s: number) =>
+    `${p.x + n.x * s} ${p.y + n.y * s}`;
+  const end = { x, y: tip },
+    n0 = u(end, dip),
+    n1 = u(end, pip),
+    n2 = u(dip, pip);
+  const face = `M${at(end, n0, -rTip)} Q${at(dip, n1, -rDip * 0.94)} ${at(dip, n1, -rDip)} C${at({ x: mix(dip.x, pip.x, 0.28), y: mix(dip.y, pip.y, 0.28) }, n1, -w * 0.92)} ${at({ x: mix(dip.x, pip.x, 0.78), y: mix(dip.y, pip.y, 0.78) }, n2, -w * 0.96)} ${at(pip, n2, -rPip)} A${rPip} ${rPip} 0 0 0 ${at(pip, n2, rPip)} Q${at(dip, n1, rDip * 0.98)} ${at(dip, n1, rDip)} Q${at({ x: mix(x, dip.x, 0.32), y: mix(tip, dip.y, 0.32) }, n0, rTip * 0.98)} ${at(end, n0, rTip)} A${rTip} ${rTip} 0 0 0 ${at(end, n0, -rTip)}Z`;
   return (
     <g data-digit={digits[i]}>
       <path
-        d={path}
-        fill="#743720"
-        transform={`translate(${4 + bend * 8} ${6 + bend * 13})`}
-        opacity=".38"
+        d={segment(root, pip, w * 1.12, rPip, 8)}
+        fill={`url(#${id}palm)`}
       />
       <path
-        d={path}
+        d={face}
+        transform={`translate(${3 + bend * 4} ${4 + bend * 4})`}
+        fill="#563a31"
+        opacity=".20"
+      />
+      <path
+        d={face}
         fill={`url(#${id}skin)`}
-        stroke="#ad583d"
-        strokeWidth="2.5"
+        stroke="#a06a55"
+        strokeWidth="2.1"
+      />
+      <path d={face} fill={`url(#${id}turn)`} />
+      <path d={face} fill={`url(#${id}round)`} opacity=".72" />
+      <path
+        d={`M${at(end, n0, -rTip * 0.72)} Q${at(dip, n1, -rDip * 0.88)} ${at(dip, n1, -rDip * 0.77)} T${at(pip, n2, -rPip * 0.7)} Q${at(dip, n1, -rDip * 0.42)} ${at(dip, n1, -rDip * 0.7)}Z`}
+        fill="#8b5140"
+        opacity=".18"
       />
       <path
-        d={`M${edge(-1)}`}
+        d={`M${at(dip, n1, w * 0.4)} Q${at({ x: mix(dip.x, pip.x, 0.58), y: mix(dip.y, pip.y, 0.58) }, n2, w * 0.63)} ${at(pip, n2, w * 0.45)}`}
+        stroke="#f6d3b5"
+        opacity=".42"
         fill="none"
-        stroke="#743321"
-        strokeWidth="2.4"
-        opacity=".35"
+        strokeWidth={w * 0.17}
+        strokeLinecap="round"
       />
-      {[
-        [dip, a, 0.8],
-        [pip, b, 1],
-        [base, bottom, 1.12],
-      ].map(([cx, cy, scale], j) => (
-        <g
-          key={j}
-          transform={`translate(${cx} ${cy}) rotate(${nailAngle * 0.55}) scale(${(scale * w) / 32})`}
-        >
-          <ellipse
-            rx="24"
-            ry={Math.min(len * 0.09, 19)}
-            fill={`url(#${id}knuckle)`}
-            opacity=".29"
-          />
-          <path
-            d="M-20 0 Q-2 6 18 -1 M-13 6 Q-4 9 9 6"
-            fill="none"
-            stroke="#ac5b3c"
-            strokeWidth="2"
-            opacity={j === 2 ? ".15" : ".46"}
-            strokeLinecap="round"
-          />
-          <path
-            d="M-17 -5 Q-6 -8 8 -6"
-            fill="none"
-            stroke="#ffddab"
-            strokeWidth="3"
-            opacity=".66"
-            strokeLinecap="round"
-          />
-        </g>
-      ))}
       <g
-        transform={`translate(${x} ${tip}) rotate(${nailAngle}) scale(${w / 32} ${Math.min(0.98, len / 151)})`}
+        transform={`translate(${pip.x} ${pip.y - 2}) rotate(${angle * 0.55 - 9}) scale(${w / 25})`}
       >
         <path
-          d="M-16 -10Q0 -20 16 -10Q22 5 15 21Q0 33 -15 21Q-21 3 -16 -10Z"
-          fill={`url(#${id}nail)`}
-          stroke="#ce7c5d"
-          strokeWidth="2"
+          d="M-17 -4 C-8 -8 3 -8 13 -5 M-12 0 Q-2 -3 7 -1"
+          fill="none"
+          stroke="#9b6c5a"
+          opacity=".44"
+          strokeWidth="1.8"
+          strokeLinecap="round"
         />
         <path
-          d="M-15 -8Q0 -17 15 -8M-10 -1Q-11 6 -8 13"
-          stroke="#fff0db"
-          opacity=".75"
-          strokeWidth="3"
-          strokeLinecap="round"
+          d="M-13 -9 Q-2 -13 8 -10"
           fill="none"
+          stroke="#f4cead"
+          opacity=".56"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+      </g>
+      <g
+        transform={`translate(${dip.x} ${dip.y}) rotate(${angle}) scale(${w / 26})`}
+      >
+        <path
+          d="M-15 2 Q-3 -2 10 0 M-9 6 Q-1 4 5 5"
+          fill="none"
+          stroke="#986a57"
+          opacity=".4"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+        />
+      </g>
+      <g
+        transform={`translate(${x} ${tip + 2}) rotate(${angle}) scale(${w / 25} ${0.52 + 0.29 * idle + 0.22 * straight})`}
+      >
+        <path
+          d="M-13 -8 C-8 -15 7 -15 13 -9 Q16 0 12 10 Q0 18 -12 10 Q-15 3 -13 -8Z"
+          fill={`url(#${id}nail)`}
+          stroke="#b88570"
+          strokeWidth="1.4"
+        />
+        <path
+          d="M-10 -8 Q0 -12 10 -8"
+          stroke="#f9e0c9"
+          fill="none"
+          strokeWidth="2.2"
+          strokeLinecap="round"
         />
       </g>
     </g>
@@ -579,26 +622,29 @@ export const HandView = memo(function HandView({
         : 0;
     const x = mix(start.tips[i].x, end.tips[i].x, t);
     const tip = mix(start.tips[i].y, end.tips[i].y, t) - bend * 39;
-    const base = palm + [115, 37, -38, -105][i];
+    const base = palm + [81, 33, -16, -64][i];
+    const idle = mix(prev ? 0 : 1, p ? 0 : 1, t);
     const straight = mix(
       (prev?.strings.length ?? 0) > 1 ? 1 : 0,
       (p?.strings.length ?? 0) > 1 ? 1 : 0,
       t,
     );
-    return { i, x, tip, base, bend, straight };
+    return { i, x, tip, base, bend, straight, idle };
   });
   return (
     <svg
       className="hand-art"
+      data-pose="arched"
       viewBox="0 0 860 510"
       role="img"
       aria-label={`左手指法 ${shape.name}，6 到 1 弦 ${shape.frets}，${capo ? `变调夹 ${capo} 品` : "无变调夹"}`}
     >
-      <Materials id={id} palm={palm} />
+      <Materials id={id} />
       <g clipPath={`url(#${id}crop)`}>
-        <g transform={`translate(${thumb + shift * 140} 23)`}>
+        <Palm id={id} x={palm + shift * 140} />
+        <g transform={`translate(${thumb + shift * 140} 26)`}>
           <path
-            d="M-50 145Q-38 80 -34 54C-29 3 33 10 35 54L43 142Z"
+            d="M-62 108Q-53 72 -43 51C-34 31 -15 21 7 20C26 18 39 30 37 45Q34 63 21 82L20 109Z"
             fill={`url(#${id}skin)`}
             stroke="#ab553c"
             strokeWidth="3"
@@ -625,8 +671,7 @@ export const HandView = memo(function HandView({
               />
             </g>
           )}
-          <Palm id={id} x={palm} />
-          <g mask={`url(#${id}soft)`}>
+          <g>
             {fingers
               .sort((a, b) => a.tip - b.tip)
               .map((f) => (
