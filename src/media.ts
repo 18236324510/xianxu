@@ -1,7 +1,7 @@
 import { allowedMedia, bounded, type Media, type Platform } from "./share";
 
 export const maxBytes = 100 * 1024 * 1024;
-export const webOrigin = "https://xianxu.apps.grok.bot";
+export const webOrigin = "https://xianxu.vercel.app";
 
 // A decoded audio-only WAV is the sole payload retained from a video or a
 // captured tab. PCM at twice the analysis rate keeps 15 min stereo below 80 MB.
@@ -70,7 +70,9 @@ export async function fromLink(
   report: (text: string) => void,
 ) {
   const endpoint =
-    (location.protocol === "file:" ? webOrigin : "") + "/api/share";
+    (location.protocol === "file:" || location.hostname === "18236324510.github.io"
+      ? webOrigin
+      : "") + "/api/share";
   report("正在核对官方分享页…");
   const response = await fetch(endpoint, {
     method: "POST",

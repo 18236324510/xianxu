@@ -22,9 +22,9 @@ export default async function share(
   const hosts = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
     .filter((host): host is string => Boolean(host));
   const deploymentOrigin = hosts.some((host) => origin === `https://${host}`);
-  if (origin === "null") {
-    // Connected file:// editions send only the normalized public URL.
-    res.setHeader("Access-Control-Allow-Origin", "null");
+  if (origin === "null" || origin === "https://18236324510.github.io") {
+    // Offline and GitHub Pages editions send only the normalized public URL.
+    res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Methods", "POST");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
     if (req.method === "OPTIONS") return send(204, null);

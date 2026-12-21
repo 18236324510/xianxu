@@ -73,3 +73,12 @@ npx tsx scripts/build.ts "/path/to/audio.m4a" /tmp/reference.json
 ```
 
 `reference.py` 只适配那一次五页矢量谱的排版，需要本机的 PyMuPDF。它不是通用识谱器，PDF 和录音不会进入仓库。
+
+## 在线部署
+
+- Vercel：前端和 `/api/share` 后端，生产分支为 `release-vercel`。
+- GitHub Pages：静态前端，同一发布分支由 `.github/workflows/pages.yml` 自动构建并发布；分享解析调用 Vercel。
+- Pages 构建：`npx tsx scripts/build.ts --pages`，输出仍为 `public/index.html`。此模式不接受个人素材。
+- Pages 与 Vercel 是不同站点来源，浏览器内的曲库不会自动共享；切换前请按需导出备份。
+
+Pages 的后端仅放行 `https://18236324510.github.io`，不启用任意来源跨域。
