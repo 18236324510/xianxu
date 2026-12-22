@@ -2,7 +2,7 @@ import { launch } from './browser.mjs'
 import fs from 'node:fs'
 import { execFileSync as exec } from 'node:child_process'
 import assert from 'node:assert/strict'
-fs.mkdirSync('tmp', { recursive: true })
+fs.mkdirSync('local/tmp', { recursive: true })
 const args = ['-v', 'error', '-ac', '1', '-ar', '22050', '-f', 's16le']
 const pitches = ['E2', 'G2', 'As2', 'Cs3', 'E3', 'G3', 'As3', 'Cs4', 'E4', 'G4', 'As4', 'Cs5']
 const pcm = Buffer.concat(
@@ -10,15 +10,15 @@ const pcm = Buffer.concat(
     exec('ffmpeg', ['-v', 'error', '-i', 'public/guitar/' + p + '.mp3', '-t', '0.5', ...args, '-'])
   )
 )
-exec('ffmpeg', ['-y', ...args, '-i', '-', 'tmp/solo.wav'], { input: pcm })
+exec('ffmpeg', ['-y', ...args, '-i', '-', 'local/tmp/solo.wav'], { input: pcm })
 const { page, browser } = await launch()
 page.setDefaultTimeout(6000)
 try {
-  await page.goto('file://' + process.cwd() + '/index.html')
+  await page.goto('file://' + process.cwd() + '/local/release/index.html')
   await page.waitForSelector('.bar.current')
   const act = (a) => page.locator('[data-act="' + a + '"]').click()
   await act('import')
-  await page.locator('#file').setInputFiles('tmp/solo.wav')
+  await page.locator('#file').setInputFiles('local/tmp/solo.wav')
   await page.locator('[value=tab]').check()
   await page.locator('#tempo').fill('120')
   await page.locator('#start').click()
@@ -30,8 +30,8 @@ try {
       await act('xml')
     })(),
   ])
-  await file.saveAs('tmp/solo.xml')
-  const xml = fs.readFileSync('tmp/solo.xml', 'utf8')
+  await file.saveAs('local/tmp/solo.xml')
+  const xml = fs.readFileSync('local/tmp/solo.xml', 'utf8')
   const matches = [...xml.matchAll(/<string>(\d+)<\/string><fret>(\d+)<\/fret>/g)]
   const pitchesOut = matches.map((m) => [0, 64, 59, 55, 50, 45, 40][m[1]] + Number(m[2]))
   console.log(
@@ -55,7 +55,7 @@ try {
   await act('loop')
   await act('loop-off')
   await act('import')
-  await page.locator('#file').setInputFiles('tmp/solo.wav')
+  await page.locator('#file').setInputFiles('local/tmp/solo.wav')
   await page.locator('[value=strum]').check()
   await page.locator('#meter').selectOption('3')
   await page.locator('#start').click()

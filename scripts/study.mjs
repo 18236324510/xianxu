@@ -4,10 +4,11 @@ import { dictionary, freq, pattern, timeline, waveform } from '../src/music.js'
 
 // Supply a self-contained exercise only in a checkout without local practice material.
 export function prepareStudy() {
-  const paths = ['public/hometown.m4a', 'public/reference.json', 'public/wave.json']
+  fs.mkdirSync('local/practice', { recursive: true })
+  const paths = ['local/practice/hometown.m4a', 'local/practice/reference.json', 'local/practice/wave.json']
   if (paths.every((p) => fs.existsSync(p))) return
   if (paths.some((p) => fs.existsSync(p)))
-    throw Error('本地练习素材不完整，请检查 public 下的音频、曲谱和波形文件。')
+    throw Error('本地练习素材不完整，请检查 local/practice 下的音频、曲谱和波形文件。')
   const progression = [
     'Em',
     'D5/A',

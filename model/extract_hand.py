@@ -1,7 +1,7 @@
 import json,math
-d=json.load(open('tmp/default.mhskel'))
-v=[tuple(float(i)*100 for i in l.split()[1:]) for l in open('tmp/anatomy.obj') if l.startswith('v ')]
-W=json.load(open('tmp/default_weights.mhw'))['weights']
+d=json.load(open('local/tmp/default.mhskel'))
+v=[tuple(float(i)*100 for i in l.split()[1:]) for l in open('local/tmp/anatomy.obj') if l.startswith('v ')]
+W=json.load(open('local/tmp/default_weights.mhw'))['weights']
 sub=lambda a,b: [x-y for x,y in zip(a,b)]
 dot=lambda a,b: sum(x*y for x,y in zip(a,b))
 def norm(a):return [x/math.sqrt(dot(a,a)) for x in a]
@@ -24,7 +24,7 @@ for bone in names+['lowerarm01']:
   name='lowerarm02' if bone=='lowerarm01' else bone
   groups[i][name]=groups[i].get(name,0)+w
 faces=[]
-for l in open('tmp/anatomy.obj'):
+for l in open('local/tmp/anatomy.obj'):
  if l.startswith('g '): group=l.rstrip()[2:]
  if l.startswith('f ') and group=='body':
   f=[int(p.split('/')[0])-1 for p in l.split()[1:]]

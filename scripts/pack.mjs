@@ -4,19 +4,19 @@ import sharp from 'sharp'
 import * as RE from 'resedit'
 import { createPackage } from '@electron/asar'
 import { execFileSync as exec } from 'node:child_process'
-const mac = '弦序.app',
-  win = 'tmp/windows/弦序',
-  dir = 'tmp/core',
+const mac = 'local/release/弦序.app',
+  win = 'local/tmp/windows/弦序',
+  dir = 'local/tmp/core',
   resources = mac + '/Contents/Resources'
 const read = (f) => fs.readFileSync(f, 'utf8')
-for (const d of [dir, 'tmp/logo.iconset', 'tmp/windows']) fs.mkdirSync(d, { recursive: true })
+for (const d of [dir, 'local/tmp/logo.iconset', 'local/tmp/windows']) fs.mkdirSync(d, { recursive: true })
 const icon = read('public/logo.svg').replace('width="48" height="48"', 'width="1024" height="1024"')
 const png = (size) => sharp(Buffer.from(icon)).resize(size).png().toBuffer()
 const sizes = [16, 24, 32, 48, 64, 128, 256]
 for (const n of [16, 32, 128, 256, 512])
   for (const m of [1, 2]) {
     fs.writeFileSync(
-      'tmp/logo.iconset/icon_' + n + 'x' + n + (m === 1 ? '' : '@2x') + '.png',
+      'local/tmp/logo.iconset/icon_' + n + 'x' + n + (m === 1 ? '' : '@2x') + '.png',
       await png(n * m)
     )
   }
@@ -41,7 +41,7 @@ for (const [type, n] of Object.entries({
 })) {
   icnsItems.push(icns(type, await png(n)))
 }
-fs.writeFileSync('tmp/logo.icns', icns('icns', Buffer.concat(icnsItems)))
+fs.writeFileSync('local/tmp/logo.icns', icns('icns', Buffer.concat(icnsItems)))
 const chunks = await Promise.all(sizes.map(png))
 const head = Buffer.alloc(6 + 16 * sizes.length)
 head.writeUInt16LE(1, 2)
@@ -57,7 +57,7 @@ chunks.forEach((buf, i) => {
   at += buf.length
 })
 const ico = RE.Data.IconFile.from(Buffer.concat([head, ...chunks]))
-const exe = RE.NtExecutable.from(fs.readFileSync('tmp/win/electron.exe'), { ignoreCert: true })
+const exe = RE.NtExecutable.from(fs.readFileSync('local/tmp/win/electron.exe'), { ignoreCert: true })
 const res = RE.NtExecutableResource.from(exe)
 RE.Resource.IconGroupEntry.replaceIconsForResource(
   res.entries,
@@ -82,28 +82,28 @@ vi.outputToResourceEntries(res.entries)
 res.outputResource(exe)
 fs.writeFileSync(dir + '/icon.png', await png(512))
 fs.copyFileSync('desktop.cjs', dir + '/desktop.cjs')
-fs.copyFileSync('index.html', dir + '/index.html')
+fs.copyFileSync('local/release/index.html', dir + '/index.html')
 fs.writeFileSync(
   dir + '/package.json',
   JSON.stringify({ name: 'xianxu', productName: '弦序', version: '1.5.0', main: 'desktop.cjs' })
 )
-await createPackage(dir, 'tmp/app.asar')
+await createPackage(dir, 'local/tmp/app.asar')
 if (!fs.existsSync(mac)) {
-  exec('ditto', ['tmp/mac/Electron.app', mac])
+  exec('ditto', ['local/tmp/mac/Electron.app', mac])
   fs.renameSync(mac + '/Contents/MacOS/Electron', mac + '/Contents/MacOS/弦序')
-  fs.renameSync(resources + '/default_app.asar', 'tmp/default_mac.asar')
+  fs.renameSync(resources + '/default_app.asar', 'local/tmp/default_mac.asar')
 }
 if (!fs.existsSync(win)) {
-  fs.cpSync('tmp/win', win, {
+  fs.cpSync('local/tmp/win', win, {
     recursive: true,
     filter: (p) => !['electron.exe', 'default_app.asar'].includes(path.basename(p)),
   })
 }
 fs.writeFileSync(win + '/弦序.exe', Buffer.from(exe.generate()))
-fs.copyFileSync('tmp/logo.icns', resources + '/electron.icns')
-for (const f of ['LICENSE', 'LICENSES.chromium.html']) fs.copyFileSync('tmp/mac/' + f, resources + '/' + f)
+fs.copyFileSync('local/tmp/logo.icns', resources + '/electron.icns')
+for (const f of ['LICENSE', 'LICENSES.chromium.html']) fs.copyFileSync('local/tmp/mac/' + f, resources + '/' + f)
 for (const dest of [resources, win + '/resources']) {
-  fs.copyFileSync('tmp/app.asar', dest + '/app.asar')
+  fs.copyFileSync('local/tmp/app.asar', dest + '/app.asar')
   fs.copyFileSync('THIRD_PARTY.txt', dest + '/THIRD_PARTY.txt')
 }
 const plist = mac + '/Contents/Info.plist'
@@ -126,6 +126,6 @@ if (
 exec('codesign', ['--force', '--deep', '--sign', '-', mac])
 exec('codesign', ['--verify', '--deep', '--strict', mac])
 if (!process.argv.includes('--quick')) {
-  exec('ditto', ['-c', '-k', '--keepParent', '--norsrc', mac, '弦序-macOS-Apple芯片.zip'])
-  exec('python3', ['-m', 'zipfile', '-c', '../../弦序-Windows-x64.zip', '弦序'], { cwd: 'tmp/windows' })
+  exec('ditto', ['-c', '-k', '--keepParent', '--norsrc', mac, 'local/release/弦序-macOS-Apple芯片.zip'])
+  exec('python3', ['-m', 'zipfile', '-c', '../../release/弦序-Windows-x64.zip', '弦序'], { cwd: 'local/tmp/windows' })
 }

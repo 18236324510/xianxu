@@ -1,5 +1,5 @@
 import { tuning, dictionary, timeline, clamp } from './music.js'
-import samples from './samples.generated.js'
+import samples from '../local/generated/samples.generated.js'
 const COUNT_IN = 4
 export const unbase = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
 export class Player {

@@ -8,7 +8,7 @@ import { dictionary, barTime, notesAt, simplified } from '../src/music.js'
 import { makeTrack, poseAt, fingering, plucks, fretX, stringY } from '../src/hands/motion.js'
 import { armature, frettingHand, pickingHand } from '../src/hands/anatomy.js'
 
-const bars = JSON.parse(fs.readFileSync('public/reference.json'))
+const bars = JSON.parse(fs.readFileSync('local/practice/reference.json'))
 const song = { bars, offset: 0.35, bpm: 71.03, beats: 4, capo: 3, duration: 315.07 }
 
 test('Each score attack has the same strings, frets, direction and onset in the 3D timeline', () => {

@@ -3,18 +3,19 @@ import { bundle } from './bundle.mjs'
 import { waveform } from '../src/music.js'
 import { prepareStudy } from './study.mjs'
 prepareStudy()
+for (const dir of ['local/generated', 'local/release']) fs.mkdirSync(dir, { recursive: true })
 const read = (path, fmt = 'utf8') => fs.readFileSync(path, fmt)
 const sampleList = 'E2 G2 As2 Cs3 E3 G3 As3 Cs4 E4 G4 As4 Cs5'.split(' ')
 const generated = (name, obj) =>
-  fs.writeFileSync('src/' + name + '.generated.js', 'export default ' + JSON.stringify(obj))
+  fs.writeFileSync('local/generated/' + name + '.generated.js', 'export default ' + JSON.stringify(obj))
 generated(
   'samples',
   sampleList.map((s) => read('public/guitar/' + s + '.mp3', 'base64'))
 )
-if (fs.existsSync('tmp/sample.raw'))
+if (fs.existsSync('local/tmp/sample.raw'))
   fs.writeFileSync(
-    'public/wave.json',
-    JSON.stringify(waveform(new Float32Array(fs.readFileSync('tmp/sample.raw').buffer)))
+    'local/practice/wave.json',
+    JSON.stringify(waveform(new Float32Array(fs.readFileSync('local/tmp/sample.raw').buffer)))
   )
 generated('worker', await bundle('src/transcribe.js'))
 const app = await bundle('src/main.js')
@@ -26,4 +27,4 @@ const html =
   '</style></head><body><script>' +
   app.replace(/<\/script/gi, '<\\/script') +
   '</script></body></html>'
-fs.writeFileSync('index.html', html)
+fs.writeFileSync('local/release/index.html', html)

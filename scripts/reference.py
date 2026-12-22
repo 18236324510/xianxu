@@ -1,4 +1,5 @@
 """Read tablature marks and numbered notation from the supplied reference score."""
+from pathlib import Path
 import pdfplumber, json, sys
 from math import isclose
 
@@ -58,4 +59,5 @@ for p in pdfplumber.open(sys.argv[1]).pages:
             print(len(bars)+1,' '.join(c["c"]+'@'+str(c['t']) for c in changes),''.join(str(x) for x in ds),sum(ds),''.join(e.get("d","•") for e in events),sum(v[3] for v in vocal),''.join(v[2] for v in vocal))
             bars.append(dict(changes=changes,events=events,vocal=vocal))
 assert len(bars)==92
-json.dump(bars,open('public/reference.json','w'),ensure_ascii=False,separators=(',',':'))
+Path('local/practice').mkdir(parents=True,exist_ok=True)
+json.dump(bars,open('local/practice/reference.json','w'),ensure_ascii=False,separators=(',',':'))

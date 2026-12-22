@@ -26,8 +26,8 @@ scene.view_settings.view_transform='AgX'
 scene.world=bpy.data.worlds.new('Softbox')
 scene.world.color=(.23,.24,.28)
 src=json.loads(Path('model/palm.json').read_text())
-stage=json.loads(Path('tmp/stage.json').read_text())
-frames=json.loads(Path('tmp/poses.json').read_text())
+stage=json.loads(Path('local/tmp/stage.json').read_text())
+frames=json.loads(Path('local/tmp/poses.json').read_text())
 materials={}
 export=[]
 rigs={}
@@ -535,7 +535,8 @@ if '--assets-only' not in sys.argv:
                 space.shading.color_type='MATERIAL'
                 space.shading.show_cavity=True
     bpy.context.preferences.filepaths.save_version=0
-    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'model'/'弦序-吉他与双手.blend'),compress=True)
+    (ROOT/'local/model').mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'local/model'/'弦序-吉他与双手.blend'),compress=True)
     if '--render' in sys.argv:
-        scene.render.filepath=str(ROOT/'tmp'/'cycles.png')
+        scene.render.filepath=str(ROOT/'local/tmp'/'cycles.png')
         bpy.ops.render.render(write_still=True)

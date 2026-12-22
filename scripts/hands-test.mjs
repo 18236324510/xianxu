@@ -2,7 +2,7 @@ import { launch } from './browser.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 
-fs.mkdirSync('tmp', { recursive: true })
+fs.mkdirSync('local/tmp', { recursive: true })
 const { browser, page } = await launch()
 const errors = []
 page.on('console', (m) => {
@@ -18,10 +18,10 @@ const prop = (name) => stage.getAttribute('data-' + name)
 const snap = async (name) => {
   await page.mouse.move(0, 0)
   await page.waitForTimeout(250)
-  await page.screenshot({ path: 'tmp/hands-' + name + '.png' })
+  await page.screenshot({ path: 'local/tmp/hands-' + name + '.png' })
 }
 try {
-  await page.goto('file://' + process.cwd() + '/index.html')
+  await page.goto('file://' + process.cwd() + '/local/release/index.html')
   await stage.waitFor()
   assert.equal(await prop('hand-chord'), 'Em')
   assert.equal(await prop('strings'), '6,4')

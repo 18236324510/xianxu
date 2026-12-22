@@ -17,7 +17,7 @@ import {
 import { estimatePitch } from '../src/player.js'
 import { rhythm, arrange, finger } from '../src/analyze.js'
 import { musicXML, midi } from '../src/export.js'
-const bars = JSON.parse(fs.readFileSync('public/reference.json'))
+const bars = JSON.parse(fs.readFileSync('local/practice/reference.json'))
 const song = { title: '故乡', artist: '许巍', bars, offset: 0.35, bpm: 71.03, beats: 4, capo: 3 }
 function clickTrack(tempo) {
   const x = new Float32Array(22050 * 12)
@@ -55,7 +55,7 @@ test('reference score has a playable 92-bar timeline and aligned vocal measures'
   assert.equal(bars[0].events.length, 16)
 })
 test('reference bpm and offset are inferred independently of score', () => {
-  const a = rhythm(new Float32Array(fs.readFileSync('tmp/sample.raw').buffer))
+  const a = rhythm(new Float32Array(fs.readFileSync('local/tmp/sample.raw').buffer))
   assert.ok(Math.abs(a.offset - 0.35) < 0.03 && Math.abs(a.bpm - 71.03) < 0.04)
 })
 test('tempo handles common rates, manual override and silence', () => {

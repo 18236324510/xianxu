@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-fs.mkdirSync('tmp', { recursive: true })
+fs.mkdirSync('local/tmp', { recursive: true })
 const { browser, page } = await launch()
 const act = (a) => page.locator('[data-act="' + a + '"]:visible').click()
 const fps = 24
@@ -19,7 +19,7 @@ try {
       },
     })
   })
-  await page.goto('file://' + process.cwd() + '/index.html')
+  await page.goto('file://' + process.cwd() + '/local/release/index.html')
   await page.locator('.bar.current').waitFor()
   await act('hands-open')
   await act('hands-teacher')
@@ -45,7 +45,7 @@ try {
       '-i',
       '-',
       '-i',
-      'public/hometown.m4a',
+      'local/practice/hometown.m4a',
       '-map',
       '0:v',
       '-map',
@@ -66,7 +66,7 @@ try {
       '192k',
       '-movflags',
       '+faststart',
-      'tmp/demo.mp4',
+      'local/tmp/demo.mp4',
     ],
     { stdio: ['pipe', 'inherit', 'inherit'] }
   )

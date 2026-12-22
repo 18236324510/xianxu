@@ -4,16 +4,16 @@ import fs from 'node:fs'
 import { bundle } from './bundle.mjs'
 import { launch } from './browser.mjs'
 const code = await bundle('src/transcribe.js')
-fs.writeFileSync('tmp/check.html', '<script id="worker" type="text/plain">' + code + '</script>')
+fs.writeFileSync('local/tmp/check.html', '<script id="worker" type="text/plain">' + code + '</script>')
 const { browser, page } = await launch()
 try {
-  await page.goto('file://' + process.cwd() + '/tmp/check.html')
+  await page.goto('file://' + process.cwd() + '/local/tmp/check.html')
   await page.evaluate(() => {
     let i = document.createElement('input')
     i.type = 'file'
     document.body.append(i)
   })
-  await page.locator('input').setInputFiles('tmp/sample.raw')
+  await page.locator('input').setInputFiles('local/tmp/sample.raw')
   console.time('model')
   const result = await page.evaluate(async () => {
     const samples = new Float32Array(await document.querySelector('input').files[0].arrayBuffer())
@@ -41,7 +41,7 @@ try {
     result.detected,
     result.bars.map((b) => b.changes.map((x) => x.c).join('/')).join(' ')
   )
-  fs.writeFileSync('tmp/result.json', JSON.stringify(result))
+  fs.writeFileSync('local/tmp/result.json', JSON.stringify(result))
 } finally {
   await browser.close()
 }

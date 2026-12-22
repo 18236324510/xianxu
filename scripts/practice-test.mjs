@@ -2,7 +2,7 @@ import { launch } from './browser.mjs'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 
-fs.mkdirSync('tmp', { recursive: true })
+fs.mkdirSync('local/tmp', { recursive: true })
 const { browser, page } = await launch()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -35,13 +35,13 @@ try {
       return start.call(this, time, ...args)
     }
   })
-  await page.goto('file://' + process.cwd() + '/index.html')
+  await page.goto('file://' + process.cwd() + '/local/release/index.html')
   await find('.bar.current').waitFor()
   assert.equal(await find('aside #parts button').count(), 9)
   assert.equal(await find('.practice-card, [data-act=sections]').count(), 0)
   assert.equal(await find('#totalBars').textContent(), '共 92 小节')
   for (const id of ['metro', 'count', 'loop']) assert.equal(await state(id), false)
-  await page.screenshot({ path: 'tmp/studio.png' })
+  await page.screenshot({ path: 'local/tmp/studio.png' })
   for (const [width, height] of [
     [1920, 1080],
     [1440, 930],
@@ -85,7 +85,7 @@ try {
       if (part.bottom > box('footer').top || !part.height) issues.push('parts')
       return issues
     })
-    if (issues.length || width === 900) await page.screenshot({ path: 'tmp/width-' + width + '.png' })
+    if (issues.length || width === 900) await page.screenshot({ path: 'local/tmp/width-' + width + '.png' })
     assert.deepEqual(issues, [], width + ' px ' + issues.join(','))
   }
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -94,7 +94,7 @@ try {
   assert.equal(await volume.inputValue(), '75')
   await page.mouse.move(0, 0)
   await page.waitForTimeout(180)
-  await page.screenshot({ path: 'tmp/settings.png', clip: { x: 455, y: 634, width: 960, height: 266 } })
+  await page.screenshot({ path: 'local/tmp/settings.png', clip: { x: 455, y: 634, width: 960, height: 266 } })
   await volume.fill('35')
   assert.equal(await find('.level-panel output').textContent(), '35%')
   assert.equal(await find('#metro-percent').textContent(), '35%')
@@ -167,7 +167,7 @@ try {
   await act('play')
   await act('mark-b')
   assert.notEqual(await find('#time-b').inputValue(), '00:00.35')
-  await page.screenshot({ path: 'tmp/loop-time.png', clip: { x: 370, y: 365, width: 560, height: 535 } })
+  await page.screenshot({ path: 'local/tmp/loop-time.png', clip: { x: 370, y: 365, width: 560, height: 535 } })
   await find('#time-b').fill('0.4')
   await act('loop-set')
   assert.ok(await find('.loop-error').isVisible())
@@ -202,7 +202,7 @@ try {
   await act('loop')
   await page.mouse.move(0, 0)
   await page.waitForTimeout(250)
-  await page.screenshot({ path: 'tmp/loop.png' })
+  await page.screenshot({ path: 'local/tmp/loop.png' })
   await press('Escape')
   await act('part-2')
   assert.equal(await state('loop'), false)

@@ -11,9 +11,9 @@ try {
   const act = (a) => click('[data-act="' + a + '"]')
   async function snap(name) {
     await page.waitForTimeout(190)
-    await page.screenshot({ path: 'tmp/' + name + '.png' })
+    await page.screenshot({ path: 'local/tmp/' + name + '.png' })
   }
-  fs.mkdirSync('tmp', { recursive: true })
+  fs.mkdirSync('local/tmp', { recursive: true })
   await page.addInitScript(() => {
     const compressor = AudioContext.prototype.createDynamicsCompressor
     AudioContext.prototype.createDynamicsCompressor = function (...args) {
@@ -29,7 +29,7 @@ try {
       return result
     }
   })
-  await page.goto('file://' + process.cwd() + '/index.html')
+  await page.goto('file://' + process.cwd() + '/local/release/index.html')
   await find('.bar.current').waitFor()
   assert.equal(await find('.bar').count(), 92)
   console.log(
@@ -40,7 +40,7 @@ try {
   await page.evaluate(() => (window.print = () => {}))
   await act('export')
   await act('pdf')
-  await page.pdf({ path: 'tmp/reference-print.pdf', format: 'A4', preferCSSPageSize: true })
+  await page.pdf({ path: 'local/tmp/reference-print.pdf', format: 'A4', preferCSSPageSize: true })
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
   await act('easy')
   assert.equal(await find('.bar.current .note').count(), 0)
@@ -104,16 +104,16 @@ try {
   for (const exp of ['xml', 'midi']) {
     await act('export')
     const [dl] = await Promise.all([page.waitForEvent('download'), act(exp)])
-    await dl.saveAs('tmp/check.' + exp)
+    await dl.saveAs('local/tmp/check.' + exp)
   }
   await page.evaluate(() => (window.print = () => {}))
   await act('export')
   await act('pdf')
-  await page.pdf({ path: 'tmp/print.pdf', format: 'A4', preferCSSPageSize: true })
+  await page.pdf({ path: 'local/tmp/print.pdf', format: 'A4', preferCSSPageSize: true })
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
   await act('import')
   await snap('import')
-  await find('#file').setInputFiles('public/hometown.m4a')
+  await find('#file').setInputFiles('local/practice/hometown.m4a')
   await click('#start')
   await page.waitForFunction(
     () =>
@@ -147,7 +147,7 @@ try {
   console.log('all checks done', errors)
   assert.deepEqual(errors, [])
 } catch (e) {
-  await page.screenshot({ path: 'tmp/failure.png' })
+  await page.screenshot({ path: 'local/tmp/failure.png' })
   console.log(await page.locator('#toast').textContent())
   throw e
 } finally {

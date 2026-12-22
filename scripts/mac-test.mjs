@@ -2,14 +2,14 @@ import { _electron as electron } from 'playwright-core'
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-fs.mkdirSync('tmp', { recursive: true })
+fs.mkdirSync('local/tmp', { recursive: true })
 const args = [
-  '--user-data-dir=' + fs.mkdtempSync(path.resolve('tmp/qa-app-')),
+  '--user-data-dir=' + fs.mkdtempSync(path.resolve('local/tmp/qa-app-')),
   '--mute-audio',
   '--disable-background-networking',
 ]
 const app = await electron.launch({
-  executablePath: path.resolve('弦序.app/Contents/MacOS/弦序'),
+  executablePath: path.resolve('local/release/弦序.app/Contents/MacOS/弦序'),
   args,
   timeout: 20000,
 })
@@ -36,10 +36,10 @@ try {
   await page.locator('#wide-hands [data-act=hands-teacher]').click()
   assert.equal(await page.locator('.live-hand:visible').count(), 2)
   await page.waitForTimeout(300)
-  await page.screenshot({ path: 'tmp/mac-teacher.png' })
+  await page.screenshot({ path: 'local/tmp/mac-teacher.png' })
   await page.locator('#wide-hands [data-act=hands-both]').click()
   assert.equal(await page.locator('.fret-stage').getAttribute('data-strings'), '6,4')
-  await page.screenshot({ path: 'tmp/mac-hands.png' })
+  await page.screenshot({ path: 'local/tmp/mac-hands.png' })
   await act('hands-next')
   assert.equal(await page.locator('.fret-stage').getAttribute('data-strings'), '3')
   await act('hands-prev')
@@ -78,7 +78,7 @@ try {
   console.log('3D playback frames / different attacks', changes)
   assert.ok(changes[1] >= 5)
   await act('hands-close')
-  await page.screenshot({ path: 'tmp/mac.png' })
+  await page.screenshot({ path: 'local/tmp/mac.png' })
   console.log(
     await page.locator('#elapsed').innerText(),
     await page.locator('[data-act=mode]').innerText(),
@@ -87,7 +87,7 @@ try {
   assert.equal(await page.locator('[data-act=mode]').innerText(), '原曲 + 吉他')
   await act('play')
   await act('import')
-  await page.locator('#file').setInputFiles('public/hometown.m4a')
+  await page.locator('#file').setInputFiles('local/practice/hometown.m4a')
   await page.locator('#start').click()
   await page.waitForFunction(
     () =>
