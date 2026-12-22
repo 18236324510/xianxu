@@ -1,0 +1,22 @@
+<svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#e77544"/><stop offset=".56" stop-color="#ffd590"/><stop offset="1" stop-color="#ffb274"/></linearGradient>
+<linearGradient id="lake" x2="0" y2="1"><stop stop-color="#f9c483"/><stop offset="1" stop-color="#486260"/></linearGradient>
+<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".57" numOctaves="3" stitchTiles="stitch"/></filter>
+<path id="pine" d="M0 0l-3 11 2-1-5 10 3-2-6 12 5-2-8 12 6-2-8 11 13-3v9h2v-9l12 3-8-12 6 3-7-13 5 3-6-12 3 2-5-11 2 2z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0H240V240H0z"/>
+<circle cx="148" cy="86" r="43" fill="#fff1be"/>
+<path fill="#f9b475" d="M0 67l40 1 7-3 36 4 36 2L0 72zm126 28 114-6v4zM0 84l103 4H0z"/>
+<path fill="#c07854" d="M0 141V87l26 9 14 7 14-1 11 6 11-2 14 3 20-8 21 15 23-7 8-6 22-7 10-8 19 7 27-24v79z"/>
+<path fill="#986759" d="M0 94l22 4 18 10 10-2 22 12 19 5 15-3 26 9 14-7 10-1 35-17 18 1 31-24v75H0z"/>
+<path fill="#545659" d="M0 118l29 5 7-2 39 12 10-3 44 13 43-18 25-6 7-6 36-8v66H0z"/>
+<path fill="url(#lake)" d="M0 149h240v91H0z"/>
+<path d="M127 151h40l-12 2 15 1-30 3 13 1-25 2 21 2-9 2 33 1-40 2 22 1-40 3 27 1-19 2 12 2h22l-13 2 19 1-51 1 22-4-23-2 19-2-8-2 9-3-37-1 34-4-20-1 28-4-20-1z" fill="#ffdea0" opacity=".86"/>
+<path fill="#283d42" d="M0 118l20 10 40 12 14 7 37 6-111 5zm240-6-35 20-18 4-13 9-20 5h86zM0 165l45-2 25 9 48 5-118 18z"/>
+<g fill="#142e32"><path d="M0 169l44 7 11 6 21 4 20 11 36 5 8 5 28-8 22-18 50-10v69H0z"/>
+<use href="#pine" transform="translate(12 76) scale(2.42)"/><use href="#pine" transform="translate(38 115) scale(1.58)"/><use href="#pine" transform="translate(55 146)"/><use href="#pine" transform="translate(68 165) scale(.7)"/><use href="#pine" transform="translate(230 107) scale(2)"/><use href="#pine" transform="translate(209 139) scale(1.3)"/><use href="#pine" transform="translate(191 166) scale(.7)"/>
+<circle cx="109" cy="167" r="4.5"/><path d="M105 171l-4 5-1 11 5 2-2 12h4l2-13 4 15h4l-3-24 6 6 2-2-9-12z"/><ellipse cx="101" cy="180" rx="5" ry="8"/><path d="M99 176l-5-17 2-1 6 17z"/></g>
+<path d="M50 48q7-1 10 4 1-6 10-8M74 38q4 0 6 3 2-4 7-5M88 60q6-1 8 3 1-3 7-5" stroke="#573934" fill="none" stroke-width="2.5"/>
+<path d="M0 0h240v240H0z" filter="url(#grain)" opacity=".19" style="mix-blend-mode:multiply"/>
+</svg>

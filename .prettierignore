@@ -1,0 +1,6 @@
+tmp
+*.app
+node_modules
+src/*.generated.js
+public/
+index.html
